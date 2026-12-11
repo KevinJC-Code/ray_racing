@@ -305,7 +305,7 @@ export class Game {
             <path class="audio-muted" d="m16 9 5 6m0-6-5 6" />
           </svg>
         </button>
-        <div class="hud-controls" data-controls-hint>W / ↑ ACELERAR <i></i> A D / ← → VIRAR <i></i> S / ↓ TRAVAR / RECUAR <i></i> C: CÂMARA</div>
+        <div class="hud-controls" data-controls-hint>W / ↑ ACELERAR <i></i> A D / ← → VIRAR <i></i> S / ↓ TRAVAR / RECUAR <i></i> C: CÂMARA <i></i> B: VISTA FRONTAL</div>
       </div>`,
     );
 
@@ -337,8 +337,36 @@ export class Game {
   }
 
   toggleCamera = () => {
-    this.cameraMode = this.cameraMode === 'chase' ? 'high' : 'chase';
+    const wasFrontCamera = this.cameraMode === 'front';
+    const nextMode = this.cameraMode === 'high' ? 'chase' : 'high';
+    this.setCameraMode(nextMode, wasFrontCamera);
   };
+
+  toggleFrontCamera = () => {
+    const nextMode = this.cameraMode === 'front' ? 'chase' : 'front';
+    this.setCameraMode(nextMode, true);
+  };
+
+  setCameraMode(mode, snap = false) {
+    this.cameraMode = mode;
+    if (!snap) return;
+
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(
+      this.car.quaternion,
+    );
+    const isFrontCamera = mode === 'front';
+    const isHighCamera = mode === 'high';
+    const distance = isFrontCamera
+      ? 5.8
+      : isHighCamera
+        ? 17
+        : this.chaseCameraDistance;
+    this.camera.position
+      .copy(this.car.position)
+      .addScaledVector(forward, isFrontCamera ? distance : -distance);
+    this.camera.position.y += isHighCamera ? 9.2 : 2.5;
+    this.previousCameraCarPosition.copy(this.car.position);
+  }
 
   createAudioGraph() {
     const AudioContextConstructor = window.AudioContext;
@@ -530,6 +558,7 @@ export class Game {
     this.keys.add(key);
     if (!this.audioContext) this.enableAudio();
     if (key === 'c' && !event.repeat) this.toggleCamera();
+    if (key === 'b' && !event.repeat) this.toggleFrontCamera();
   };
 
   handleKeyUp = (event) => {
@@ -643,32 +672,38 @@ export class Game {
 
   updateCamera(delta) {
     const isChaseCamera = this.cameraMode === 'chase';
+    const isFrontCamera = this.cameraMode === 'front';
+    const isHighCamera = this.cameraMode === 'high';
     const speedRatio = THREE.MathUtils.clamp(Math.abs(this.speed) / MAX_SPEED, 0, 1);
     const forwardSpeedRatio = THREE.MathUtils.clamp(
       Math.max(0, this.speed) / MAX_SPEED,
       0,
       1,
     );
-    const cameraHeight = isChaseCamera ? 2.5 : 9.2;
+    const cameraHeight = isHighCamera ? 9.2 : 2.5;
     const desiredChaseDistance = 5.8 + forwardSpeedRatio * 0.2;
     const distanceResponse =
       desiredChaseDistance < this.chaseCameraDistance ? 1.25 : 3.5;
     const distanceBlend = 1 - Math.exp(-distanceResponse * delta);
     this.chaseCameraDistance +=
       (desiredChaseDistance - this.chaseCameraDistance) * distanceBlend;
-    const cameraDistance = isChaseCamera ? this.chaseCameraDistance : 17;
-    const lookAhead = isChaseCamera ? 4.5 : 24;
+    const cameraDistance = isChaseCamera
+      ? this.chaseCameraDistance
+      : isFrontCamera
+        ? 5.8
+        : 17;
+    const lookAhead = isFrontCamera ? -4.5 : isChaseCamera ? 4.5 : 24;
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.car.quaternion);
     const targetOffset = forward
       .clone()
-      .multiplyScalar(-cameraDistance);
+      .multiplyScalar(isFrontCamera ? cameraDistance : -cameraDistance);
     targetOffset.y += cameraHeight;
 
     const relativeCameraPosition = this.camera.position
       .clone()
       .sub(this.previousCameraCarPosition);
 
-    const followBlend = 1 - Math.exp(-(isChaseCamera ? 5 : 2.8) * delta);
+    const followBlend = 1 - Math.exp(-(isHighCamera ? 2.8 : 5) * delta);
     relativeCameraPosition.lerp(targetOffset, followBlend);
     this.camera.position.copy(this.car.position).add(relativeCameraPosition);
     this.previousCameraCarPosition.copy(this.car.position);
@@ -676,11 +711,11 @@ export class Game {
     const target = this.car.position
       .clone()
       .addScaledVector(forward, lookAhead);
-    target.y += isChaseCamera ? 0.85 : 1.1;
+    target.y += isHighCamera ? 1.1 : 0.85;
     this.camera.lookAt(target);
     this.camera.rotateZ(-this.steering * speedRatio * 0.045);
 
-    const targetFov = isChaseCamera ? 60 : 57;
+    const targetFov = isHighCamera ? 57 : 60;
     const previousFov = this.camera.fov;
     this.camera.fov += (targetFov - this.camera.fov) * followBlend;
     if (Math.abs(this.camera.fov - previousFov) > 0.01) {

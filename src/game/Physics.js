@@ -4,6 +4,8 @@ const FIXED_TIME_STEP = 1 / 60;
 const MAX_SUBSTEPS = 3;
 const MAX_FORWARD_SPEED = 38;
 const MAX_REVERSE_SPEED = 8;
+const MAX_BRAKE_FORCE = 180;
+const BRAKE_SWITCH_SPEED = 0.25;
 export const VEHICLE_BODY_OFFSET = 0.72;
 const WHEEL_COUNT = 4;
 
@@ -151,7 +153,11 @@ export class VehiclePhysics {
     const speedRatio = Math.min(Math.abs(speed) / MAX_FORWARD_SPEED, 1);
     const steeringAngle = this.steeringInput * (0.46 - speedRatio * 0.2);
     const brakeForce =
-      braking && speed > 1 ? 2300 : !accelerating && !braking ? 55 : 0;
+      braking && speed > BRAKE_SWITCH_SPEED
+        ? MAX_BRAKE_FORCE
+        : !accelerating && !braking
+          ? 55
+          : 0;
     const speedLimiterBrake =
       speed >= MAX_FORWARD_SPEED ? 180 : speed <= -MAX_REVERSE_SPEED ? 520 : 0;
     let engineForce = 0;
@@ -163,14 +169,16 @@ export class VehiclePhysics {
           : speed < MAX_FORWARD_SPEED
             ? 12500 * (1 - speedRatio * 0.24)
             : 0;
-    } else if (braking && speed <= 1) {
+    } else if (braking && speed <= BRAKE_SWITCH_SPEED) {
       engineForce = speed > -MAX_REVERSE_SPEED ? -5300 : 0;
     }
 
     for (let index = 0; index < WHEEL_COUNT; index += 1) {
       this.vehicle.setSteeringValue(index < 2 ? -steeringAngle : 0, index);
       this.vehicle.setBrake(
-        braking && speed > 1 ? 2300 : Math.max(brakeForce, speedLimiterBrake),
+        braking && speed > BRAKE_SWITCH_SPEED
+          ? MAX_BRAKE_FORCE
+          : Math.max(brakeForce, speedLimiterBrake),
         index,
       );
       this.vehicle.applyEngineForce(index >= 2 ? engineForce * 0.5 : 0, index);
