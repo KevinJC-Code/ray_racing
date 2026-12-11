@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070b10" />
+    <meta name="description" content="Corrida noturna por uma estrada industrial sob a chuva." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Corrida 3D — Noite industrial</title>
+  </head>
+  <body>
+    <main id="game" aria-label="Jogo de corrida 3D">
+      <div class="vignette" aria-hidden="true"></div>
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">R</span>
+          <div>
+            <p class="eyebrow">CORRIDA NOTURNA</p>
+            <h1>SECTOR <span>09</span></h1>
+          </div>
+        </div>
+        <div class="weather"><span class="weather-dot"></span> CHUVA FORTE <span class="weather-divider">/</span> 02:17 AM</div>
+        <button id="camera-toggle" class="icon-button" type="button" aria-label="Alternar câmara">CÂMARA <span>C</span></button>
+      </header>
+
+      <section class="race-info" aria-label="Informação da corrida">
+        <div class="info-card">
+          <p class="eyebrow">VOLTA</p>
+          <div class="card-value">01 <span>/ 03</span></div>
+          <div class="progress-track"><span></span></div>
+        </div>
+        <div class="info-card position-card">
+          <p class="eyebrow">POSIÇÃO <span class="demo-tag">DEMO</span></p>
+          <div class="card-value">04 <span>/ 12</span></div>
+          <p class="muted">Classificação ilustrativa</p>
+        </div>
+      </section>
+
+      <section class="track-map" aria-label="Mapa ilustrativo da pista">
+        <div class="panel-heading"><span class="eyebrow">CIRCUITO</span><span class="map-status">● AO VIVO</span></div>
+        <svg viewBox="0 0 170 112" role="img" aria-label="Traçado ilustrativo com a posição do jogador">
+          <path class="map-track-shadow" d="M37 89 29 69 40 49 34 31 52 17 89 22 107 12 135 22 142 47 130 62 142 82 125 96 91 89 70 100 48 94Z" />
+          <path class="map-track" d="M37 89 29 69 40 49 34 31 52 17 89 22 107 12 135 22 142 47 130 62 142 82 125 96 91 89 70 100 48 94Z" />
+          <circle class="map-player" cx="37" cy="89" r="4" />
+        </svg>
+        <div class="map-legend"><span class="legend-dot"></span> TU</div>
+      </section>
+
+      <footer class="bottom-hud">
+        <div class="controls-hint">
+          <span class="eyebrow">CONTROLOS</span>
+          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span class="control-copy">CONDUZIR</span></div>
+          <div><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> <span class="control-copy">ALTERNATIVO</span></div>
+        </div>
+        <div class="speedometer" aria-live="polite">
+          <div class="speed-top"><span id="gear">N</span><span class="speed-label">VELOCIDADE <i>KM/H</i></span></div>
+          <div class="speed-value"><span id="speed">000</span><small>KM/H</small></div>
+          <div class="speed-meter"><span id="speed-meter-fill"></span></div>
+        </div>
+        <div class="audio-control">
+          <span class="audio-indicator" aria-hidden="true"></span>
+          <div><span class="eyebrow">SISTEMA DE ÁUDIO</span><small id="audio-status">DESATIVADO</small></div>
+          <button id="audio-toggle" class="sound-button" type="button">LIGAR SOM</button>
+        </div>
+      </footer>
+      <div class="location-label"><span></span> ZONA INDUSTRIAL — ACESSO 09</div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
