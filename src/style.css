@@ -1,0 +1,223 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600&family=Roboto+Mono:wght@300;400;500&display=swap');
+
+:root {
+  font-family: 'Roboto Mono', 'Courier New', monospace;
+  color: #e4e6e3;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: #111518;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.game-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: rgba(238, 240, 235, 0.88);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+
+.model-load-error,
+.audio-error {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  max-width: min(80vw, 440px);
+  margin: 0;
+  padding: 12px 16px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(15, 19, 20, 0.88);
+  color: #f3ded6;
+  font-size: 13px;
+  text-align: center;
+}
+
+.hud-speed,
+.hud-race {
+  position: absolute;
+  top: clamp(24px, 5.2vh, 58px);
+}
+
+.hud-speed {
+  left: clamp(22px, 3vw, 46px);
+}
+
+.speed-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: clamp(46px, 5.2vw, 68px);
+  font-weight: 300;
+  line-height: 0.95;
+  letter-spacing: 0.035em;
+}
+
+.speed-readout small {
+  font-family: 'Roboto Mono', monospace;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  opacity: 0.75;
+}
+
+.gear-readout {
+  margin-top: 12px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  opacity: 0.82;
+}
+
+.gear-readout strong {
+  margin-left: 7px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 24px;
+  font-weight: 400;
+}
+
+.hud-race {
+  right: clamp(22px, 3vw, 46px);
+  display: grid;
+  gap: 6px;
+  text-align: right;
+  font-size: 13px;
+  letter-spacing: 0.05em;
+}
+
+.hud-race strong {
+  margin-left: 9px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 31px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.hud-muted {
+  margin-left: 3px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 22px;
+  opacity: 0.62;
+}
+
+.hud-map {
+  position: absolute;
+  right: clamp(20px, 3vw, 44px);
+  bottom: clamp(18px, 3.2vh, 34px);
+  width: clamp(115px, 13vw, 170px);
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.hud-map svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  margin-bottom: 5px;
+}
+
+.map-outline {
+  fill: none;
+  stroke: rgba(230, 233, 228, 0.34);
+  stroke-width: 13px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-route {
+  fill: none;
+  stroke: rgba(236, 238, 232, 0.88);
+  stroke-width: 4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-player {
+  fill: #f0dfc0;
+  stroke: rgba(18, 22, 23, 0.85);
+  stroke-width: 2px;
+}
+
+.hud-map strong {
+  font-weight: 400;
+}
+
+.hud-action-button {
+  position: absolute;
+  left: 50%;
+  padding: 8px 11px;
+  border: 1px solid rgba(238, 240, 235, 0.4);
+  background: rgba(15, 19, 20, 0.38);
+  color: rgba(238, 240, 235, 0.82);
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.audio-toggle {
+  top: 24px;
+  transform: translateX(-50%);
+}
+
+.camera-toggle {
+  top: 62px;
+  transform: translateX(-50%);
+}
+
+.hud-action-button:hover {
+  background: rgba(15, 19, 20, 0.68);
+}
+
+.hud-action-button:focus-visible {
+  outline: 2px solid #e4e6e3;
+  outline-offset: 3px;
+}
+
+.hud-controls {
+  position: absolute;
+  bottom: 24px;
+  left: clamp(20px, 3vw, 44px);
+  max-width: min(62vw, 620px);
+  color: rgba(229, 234, 230, 0.58);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  line-height: 1.8;
+}
+
+.hud-controls i {
+  display: inline-block;
+  height: 10px;
+  margin: 0 9px -2px;
+  border-left: 1px solid rgba(229, 234, 230, 0.28);
+}
+
+@media (max-width: 600px) {
+  .hud-controls {
+    bottom: 16px;
+    left: 16px;
+    max-width: 48%;
+  }
+
+  .hud-controls i {
+    display: none;
+  }
+}
