@@ -2,7 +2,7 @@
 
 :root {
   font-family: 'Roboto Mono', 'Courier New', monospace;
-  color: #e4e6e3;
+  color: #e2e8e7;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -17,21 +17,23 @@ body,
 
 body {
   overflow: hidden;
-  background: #111518;
+  background: #1b2529;
 }
 
 canvas {
   display: block;
   width: 100%;
   height: 100%;
+  outline: none;
 }
 
 .game-hud {
   position: fixed;
   inset: 0;
+  z-index: 1;
   pointer-events: none;
-  color: rgba(238, 240, 235, 0.88);
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+  color: rgba(233, 239, 237, 0.92);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.62);
 }
 
 .model-load-error,
@@ -121,6 +123,10 @@ canvas {
   right: clamp(20px, 3vw, 44px);
   bottom: clamp(18px, 3.2vh, 34px);
   width: clamp(115px, 13vw, 170px);
+  padding: 8px 10px 7px;
+  border: 1px solid rgba(224, 233, 232, 0.18);
+  background: rgba(16, 23, 26, 0.34);
+  backdrop-filter: blur(5px);
   text-align: center;
   font-size: 11px;
   letter-spacing: 0.08em;
@@ -135,24 +141,24 @@ canvas {
 
 .map-outline {
   fill: none;
-  stroke: rgba(230, 233, 228, 0.34);
-  stroke-width: 13px;
+  stroke: rgba(204, 216, 216, 0.28);
+  stroke-width: 9px;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .map-route {
   fill: none;
-  stroke: rgba(236, 238, 232, 0.88);
-  stroke-width: 4px;
+  stroke: rgba(229, 235, 232, 0.86);
+  stroke-width: 2.4px;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .map-player {
-  fill: #f0dfc0;
-  stroke: rgba(18, 22, 23, 0.85);
-  stroke-width: 2px;
+  fill: #f3d9aa;
+  stroke: rgba(18, 22, 23, 0.9);
+  stroke-width: 1.8px;
 }
 
 .hud-map strong {
@@ -163,9 +169,9 @@ canvas {
   position: absolute;
   left: 50%;
   padding: 8px 11px;
-  border: 1px solid rgba(238, 240, 235, 0.4);
-  background: rgba(15, 19, 20, 0.38);
-  color: rgba(238, 240, 235, 0.82);
+  border: 1px solid rgba(224, 233, 232, 0.3);
+  background: rgba(16, 23, 26, 0.52);
+  color: rgba(233, 239, 237, 0.86);
   font: inherit;
   font-size: 10px;
   letter-spacing: 0.08em;

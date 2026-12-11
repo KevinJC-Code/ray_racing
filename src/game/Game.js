@@ -1,53 +1,35 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VehiclePhysics, VEHICLE_BODY_OFFSET } from './Physics.js';
+import { GameScene } from './Scene.js';
 
-const ROAD_LENGTH = 80;
-const ROAD_TILE_COUNT = 4;
-const WORLD_LENGTH = ROAD_LENGTH * ROAD_TILE_COUNT;
 const MAX_SPEED = 38;
+const SPRAY_PARTICLE_COUNT = 150;
 
 export class Game {
   constructor(container) {
     this.container = container;
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x788589);
-    this.scene.fog = new THREE.Fog(0x788589, 24, 155);
-
-    this.camera = new THREE.PerspectiveCamera(
-      65,
-      window.innerWidth / window.innerHeight,
-      0.1,
-      260,
-    );
-    this.camera.position.set(0, 3.4, 9.5);
-
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
-    container.appendChild(this.renderer.domElement);
+    this.view = new GameScene(container);
+    this.scene = this.view.scene;
+    this.camera = this.view.camera;
+    this.physics = new VehiclePhysics({
+      curve: this.view.trackCurve,
+      barriers: this.view.collisionBarriers,
+    });
 
     this.previousTime = null;
     this.keys = new Set();
     this.speed = 0;
     this.distance = 0;
-    this.steeringInput = 0;
-    this.lateralVelocity = 0;
+    this.steering = 0;
     this.cameraMode = 'chase';
     this.audioContext = null;
     this.audioEnabled = false;
     this.lastAudioGear = null;
-    this.scenery = [];
-    this.roadTiles = [];
 
-    this.addLights();
-    this.addGround();
-    this.addRoad();
-    this.addScenery();
     this.car = this.addCar();
     this.addRain();
+    this.addWaterSpray();
     this.createHud();
 
     window.addEventListener('resize', this.handleResize);
@@ -55,329 +37,21 @@ export class Game {
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
 
-    this.renderer.setAnimationLoop((time) => this.update(time));
-  }
-
-  addLights() {
-    this.scene.add(new THREE.HemisphereLight(0xc4d2d3, 0x292d2b, 1.8));
-
-    const sun = new THREE.DirectionalLight(0xffdfbd, 2.2);
-    sun.position.set(-18, 30, 12);
-    this.scene.add(sun);
-
-    const farGlow = new THREE.PointLight(0xf3c58d, 70, 38, 2);
-    farGlow.position.set(-9, 8, -42);
-    this.scene.add(farGlow);
-  }
-
-  addGround() {
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(600, 600),
-      new THREE.MeshStandardMaterial({ color: 0x343b37, roughness: 1 }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, -0.16, -100);
-    this.scene.add(ground);
-  }
-
-  addRoad() {
-    this.track = new THREE.Group();
-    this.scene.add(this.track);
-
-    const asphalt = new THREE.MeshStandardMaterial({
-      color: 0x30363a,
-      roughness: 0.38,
-      metalness: 0.08,
-    });
-    const paint = new THREE.MeshBasicMaterial({ color: 0xc3c2b5 });
-    const barrierMaterial = new THREE.MeshStandardMaterial({
-      color: 0x666b68,
-      roughness: 0.78,
-    });
-    const railMaterial = new THREE.MeshStandardMaterial({
-      color: 0x50585a,
-      metalness: 0.58,
-      roughness: 0.4,
-    });
-
-    for (let index = 0; index < ROAD_TILE_COUNT; index += 1) {
-      const tile = new THREE.Group();
-      tile.position.z = -index * ROAD_LENGTH;
-
-      const road = new THREE.Mesh(
-        new THREE.PlaneGeometry(11, ROAD_LENGTH),
-        asphalt,
-      );
-      road.rotation.x = -Math.PI / 2;
-      road.position.y = -0.04;
-      tile.add(road);
-
-      for (const x of [-5.25, 5.25]) {
-        const edgeLine = new THREE.Mesh(
-          new THREE.BoxGeometry(0.13, 0.018, ROAD_LENGTH),
-          paint,
-        );
-        edgeLine.position.set(x, 0.015, 0);
-        tile.add(edgeLine);
-
-        const rail = new THREE.Mesh(
-          new THREE.BoxGeometry(0.16, 0.42, ROAD_LENGTH),
-          railMaterial,
-        );
-        rail.position.set(x * 1.23, 0.48, 0);
-        tile.add(rail);
-
-        for (let postIndex = 0; postIndex < 10; postIndex += 1) {
-          const post = new THREE.Mesh(
-            new THREE.BoxGeometry(0.2, 0.8, 0.24),
-            barrierMaterial,
-          );
-          post.position.set(x * 1.23, 0.38, -ROAD_LENGTH / 2 + postIndex * 8);
-          tile.add(post);
-        }
-      }
-
-      for (let z = -ROAD_LENGTH / 2 + 5; z < ROAD_LENGTH / 2; z += 10) {
-        const marker = new THREE.Mesh(
-          new THREE.BoxGeometry(0.14, 0.02, 4.2),
-          paint,
-        );
-        marker.position.set(0, 0.018, z);
-        tile.add(marker);
-      }
-
-      this.track.add(tile);
-      this.roadTiles.push(tile);
-    }
-  }
-
-  addScenery() {
-    this.environment = new THREE.Group();
-    this.scene.add(this.environment);
-
-    const buildingMaterial = new THREE.MeshStandardMaterial({
-      color: 0x343b3a,
-      roughness: 0.95,
-    });
-    const steelMaterial = new THREE.MeshStandardMaterial({
-      color: 0x454d4e,
-      metalness: 0.62,
-      roughness: 0.48,
-    });
-    const windowMaterial = new THREE.MeshBasicMaterial({
-      color: 0xc6ad83,
-      transparent: true,
-      opacity: 0.48,
-    });
-    const fenceMaterial = new THREE.MeshStandardMaterial({
-      color: 0x515958,
-      metalness: 0.4,
-      roughness: 0.68,
-    });
-
-    for (let side of [-1, 1]) {
-      for (let index = 0; index < 17; index += 1) {
-        const z = -16 - index * 13;
-        const fence = new THREE.Group();
-        const x = side * 8.25;
-        for (const height of [0.8, 1.65, 2.1]) {
-          const rail = new THREE.Mesh(
-            new THREE.BoxGeometry(0.055, 0.055, 12.5),
-            fenceMaterial,
-          );
-          rail.position.set(x, height, z);
-          fence.add(rail);
-        }
-
-        for (let postIndex = 0; postIndex < 11; postIndex += 1) {
-          const post = new THREE.Mesh(
-            new THREE.BoxGeometry(0.12, 2.1, 0.12),
-            steelMaterial,
-          );
-          post.position.set(x, 1.05, z - 6 + postIndex * 1.2);
-          fence.add(post);
-        }
-
-        for (let meshIndex = 0; meshIndex < 18; meshIndex += 1) {
-          const strand = new THREE.Mesh(
-            new THREE.BoxGeometry(0.025, 1.58, 0.025),
-            fenceMaterial,
-          );
-          strand.position.set(x, 1.55, z - 5.8 + meshIndex * 0.68);
-          fence.add(strand);
-        }
-        this.addSceneryObject(fence, true, z);
-
-        if (index % 2 === 0) {
-          const width = 8 + ((index * 7) % 8);
-          const height = 6 + ((index * 5) % 9);
-          const buildingX = side * (21 + width / 2);
-          const building = new THREE.Group();
-          const block = new THREE.Mesh(
-            new THREE.BoxGeometry(width, height, 12 + (index % 3) * 5),
-            buildingMaterial,
-          );
-          block.position.set(buildingX, height / 2 - 0.2, z - 4);
-          building.add(block);
-
-          const roof = new THREE.Mesh(
-            new THREE.BoxGeometry(width + 0.5, 0.35, 13 + (index % 3) * 5),
-            steelMaterial,
-          );
-          roof.position.set(
-            buildingX,
-            height + 0.05,
-            z - 4,
-          );
-          building.add(roof);
-
-          for (let windowIndex = 0; windowIndex < 4; windowIndex += 1) {
-            const windowMesh = new THREE.Mesh(
-              new THREE.BoxGeometry(0.75, 0.8, 0.08),
-              windowMaterial,
-            );
-            windowMesh.position.set(
-              buildingX - side * (width / 2 - 1.5 - windowIndex * 1.7),
-              Math.min(height - 1, 2.5 + (windowIndex % 2) * 1.4),
-              z + 2.1,
-            );
-            building.add(windowMesh);
-          }
-          this.addSceneryObject(building, true, z);
-
-          if (index % 4 === 0) {
-            this.addTower(side * 20, z - 10, 9 + (index % 3) * 3, steelMaterial);
-          }
-        }
-
-        if (index % 3 === 0) {
-          this.addStreetLight(side * 6.9, z - 2, steelMaterial);
-        }
-      }
-    }
-
-    this.addPipeBridge(-58, steelMaterial);
-    this.addPipeBridge(-132, steelMaterial);
-    this.addPipeBridge(-206, steelMaterial);
-
-    const puddleMaterial = new THREE.MeshBasicMaterial({
-      color: 0x839295,
-      transparent: true,
-      opacity: 0.12,
-      side: THREE.DoubleSide,
-    });
-    for (let index = 0; index < 30; index += 1) {
-      const puddle = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.6 + (index % 4) * 0.5, 1.5 + (index % 5)),
-        puddleMaterial,
-      );
-      puddle.rotation.x = -Math.PI / 2;
-      puddle.position.set(((index * 7) % 15) - 7, -0.005, -index * 8 - 3);
-      this.addSceneryObject(puddle);
-    }
-  }
-
-  addTower(x, z, height, material) {
-    const tower = new THREE.Group();
-    const legGeometry = new THREE.BoxGeometry(0.18, height, 0.18);
-    for (const offsetX of [-1.25, 1.25]) {
-      for (const offsetZ of [-1.1, 1.1]) {
-        const leg = new THREE.Mesh(legGeometry, material);
-        leg.position.set(x + offsetX, height / 2, z + offsetZ);
-        tower.add(leg);
-      }
-    }
-
-    for (let level = 1; level <= 4; level += 1) {
-      const beam = new THREE.Mesh(
-        new THREE.BoxGeometry(2.8, 0.14, 2.5),
-        material,
-      );
-      beam.position.set(x, (height / 5) * level, z);
-      tower.add(beam);
-    }
-
-    const tank = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.9, 1.1, 2.8, 10),
-      new THREE.MeshStandardMaterial({ color: 0x4d5655, roughness: 0.75 }),
-    );
-    tank.position.set(x, height + 1.4, z);
-    tower.add(tank);
-    this.addSceneryObject(tower, true, z);
-  }
-
-  addStreetLight(x, z, material) {
-    const light = new THREE.Group();
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.07, 0.1, 7.5, 8),
-      material,
-    );
-    pole.position.set(x, 3.75, z);
-    light.add(pole);
-
-    const arm = new THREE.Mesh(
-      new THREE.BoxGeometry(1.3, 0.09, 0.09),
-      material,
-    );
-    arm.position.set(x - Math.sign(x) * 0.58, 7.25, z);
-    light.add(arm);
-
-    const lamp = new THREE.Mesh(
-      new THREE.BoxGeometry(0.55, 0.14, 0.3),
-      new THREE.MeshBasicMaterial({ color: 0xe9d5a9 }),
-    );
-    lamp.position.set(x - Math.sign(x) * 1.08, 7.16, z);
-    light.add(lamp);
-    this.addSceneryObject(light, true, z);
-  }
-
-  addPipeBridge(z, material) {
-    const bridge = new THREE.Group();
-    const crossbar = new THREE.Mesh(
-      new THREE.BoxGeometry(17, 0.42, 0.42),
-      material,
-    );
-    crossbar.position.set(0, 6.4, z);
-    bridge.add(crossbar);
-
-    for (const x of [-7.8, 7.8]) {
-      const support = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 6.4, 0.38),
-        material,
-      );
-      support.position.set(x, 3.2, z);
-      bridge.add(support);
-    }
-
-    const pipe = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.2, 0.2, 17, 10),
-      new THREE.MeshStandardMaterial({ color: 0x59605d, metalness: 0.7 }),
-    );
-    pipe.rotation.z = Math.PI / 2;
-    pipe.position.set(0, 7.15, z - 0.8);
-    bridge.add(pipe);
-    this.addSceneryObject(bridge, true, z);
-  }
-
-  addSceneryObject(object, wrap = true, anchorZ = 0) {
-    if (object instanceof THREE.Group) {
-      for (const child of object.children) {
-        child.position.z -= anchorZ;
-      }
-      object.position.z = anchorZ;
-    }
-
-    this.environment.add(object);
-    if (wrap) this.scenery.push(object);
+    this.view.renderer.setAnimationLoop((time) => this.update(time));
   }
 
   addCar() {
     const car = new THREE.Group();
     const placeholder = this.createPlaceholderCar();
     car.add(placeholder);
-    car.scale.setScalar(1.35);
-    car.position.set(0, 0, 1);
+    car.position.set(
+      this.physics.chassisBody.position.x,
+      this.physics.chassisBody.position.y - VEHICLE_BODY_OFFSET,
+      this.physics.chassisBody.position.z,
+    );
+    car.quaternion.copy(this.physics.chassisBody.quaternion);
     this.scene.add(car);
+    this.addVehicleLights(car);
 
     const loader = new GLTFLoader();
     const modelUrl = new URL('../assets/glb/cyberpunk_car.glb', import.meta.url);
@@ -388,7 +62,6 @@ export class Game {
         model.updateMatrixWorld(true);
         const bounds = new THREE.Box3().setFromObject(model);
         const dimensions = bounds.getSize(new THREE.Vector3());
-
         if (
           bounds.isEmpty() ||
           dimensions.x <= 0 ||
@@ -408,17 +81,14 @@ export class Game {
           -center.z * scale,
         );
 
-        for (const child of car.children) {
-          child.traverse((part) => {
-            if (part.geometry) part.geometry.dispose();
-            if (Array.isArray(part.material)) {
-              for (const material of part.material) material.dispose();
-            } else if (part.material) {
-              part.material.dispose();
-            }
-          });
-        }
-        car.clear();
+        placeholder.traverse((part) => {
+          if (part.geometry) part.geometry.dispose();
+          const materials = Array.isArray(part.material)
+            ? part.material
+            : [part.material];
+          materials.filter(Boolean).forEach((material) => material.dispose());
+        });
+        car.remove(placeholder);
         car.add(model);
       },
       undefined,
@@ -431,20 +101,67 @@ export class Game {
     return car;
   }
 
+  addVehicleLights(car) {
+    const headlampMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffe6b2,
+      emissive: 0xffd88b,
+      emissiveIntensity: 5.2,
+      roughness: 0.24,
+    });
+    const tailLampMaterial = new THREE.MeshStandardMaterial({
+      color: 0x7d1e16,
+      emissive: 0xff271d,
+      emissiveIntensity: 3.8,
+      roughness: 0.3,
+    });
+
+    for (const x of [-0.82, 0.82]) {
+      const headlamp = new THREE.Mesh(
+        new THREE.BoxGeometry(0.34, 0.14, 0.08),
+        headlampMaterial,
+      );
+      headlamp.position.set(x, 0.68, -2.24);
+      car.add(headlamp);
+
+      const spotlight = new THREE.SpotLight(
+        0xffe3b2,
+        95,
+        72,
+        Math.PI / 7,
+        0.62,
+        1.4,
+      );
+      spotlight.position.set(x, 0.72, -2.18);
+      spotlight.target.position.set(x * 1.3, 0.1, -28);
+      car.add(spotlight, spotlight.target);
+
+      const tailLamp = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.24, 0.08),
+        tailLampMaterial,
+      );
+      tailLamp.position.set(x, 0.6, 2.24);
+      car.add(tailLamp);
+
+      const rearGlow = new THREE.PointLight(0xff3028, 2.8, 8, 2);
+      rearGlow.position.set(x, 0.62, 2.35);
+      car.add(rearGlow);
+    }
+  }
+
   createPlaceholderCar() {
     const car = new THREE.Group();
     const bodyMaterial = new THREE.MeshStandardMaterial({
-      color: 0x9f402d,
-      roughness: 0.42,
-      metalness: 0.16,
+      color: 0x914333,
+      roughness: 0.36,
+      metalness: 0.22,
     });
     const glassMaterial = new THREE.MeshStandardMaterial({
-      color: 0x202c30,
-      roughness: 0.24,
-      metalness: 0.25,
+      color: 0x182529,
+      roughness: 0.18,
+      metalness: 0.3,
     });
-    const blackMaterial = new THREE.MeshStandardMaterial({
-      color: 0x171a1a,
+    const trimMaterial = new THREE.MeshStandardMaterial({
+      color: 0x15191a,
       roughness: 0.75,
     });
 
@@ -478,34 +195,30 @@ export class Game {
 
     const rearWindow = new THREE.Mesh(
       new THREE.BoxGeometry(1.22, 0.5, 0.055),
-      new THREE.MeshStandardMaterial({
-        color: 0x172327,
-        roughness: 0.3,
-        metalness: 0.16,
-      }),
+      glassMaterial,
     );
     rearWindow.position.set(0, 1.44, 1.28);
     car.add(rearWindow);
 
     const bumper = new THREE.Mesh(
       new THREE.BoxGeometry(2.05, 0.2, 0.22),
-      blackMaterial,
+      trimMaterial,
     );
     bumper.position.set(0, 0.42, 1.82);
     car.add(bumper);
 
-    const tailLampMaterial = new THREE.MeshStandardMaterial({
+    const tailLamps = new THREE.MeshStandardMaterial({
       color: 0x7d1e16,
       emissive: 0xf02b16,
-      emissiveIntensity: 1.2,
+      emissiveIntensity: 1.5,
     });
     for (const x of [-0.72, 0.72]) {
-      const tailLamp = new THREE.Mesh(
+      const lamp = new THREE.Mesh(
         new THREE.BoxGeometry(0.32, 0.3, 0.09),
-        tailLampMaterial,
+        tailLamps,
       );
-      tailLamp.position.set(x, 0.84, 1.86);
-      car.add(tailLamp);
+      lamp.position.set(x, 0.84, 1.86);
+      car.add(lamp);
     }
 
     const wheelGeometry = new THREE.CylinderGeometry(0.39, 0.39, 0.28, 16);
@@ -533,17 +246,18 @@ export class Game {
   }
 
   addRain() {
-    const positions = new Float32Array(240 * 6);
-    for (let index = 0; index < 240; index += 1) {
-      const x = (Math.random() - 0.5) * 38;
-      const y = Math.random() * 18;
-      const z = Math.random() * -65;
+    const count = 280;
+    const positions = new Float32Array(count * 6);
+    for (let index = 0; index < count; index += 1) {
+      const x = (Math.random() - 0.5) * 40;
+      const y = Math.random() * 20;
+      const z = Math.random() * -72;
       const offset = index * 6;
       positions[offset] = x;
       positions[offset + 1] = y;
       positions[offset + 2] = z;
-      positions[offset + 3] = x - 0.08;
-      positions[offset + 4] = y - 0.65;
+      positions[offset + 3] = x - 0.09;
+      positions[offset + 4] = y - 0.72;
       positions[offset + 5] = z;
     }
 
@@ -555,12 +269,40 @@ export class Game {
     this.rain = new THREE.LineSegments(
       this.rainGeometry,
       new THREE.LineBasicMaterial({
-        color: 0xb9c8c8,
+        color: 0xc3d0d2,
         transparent: true,
-        opacity: 0.23,
+        opacity: 0.25,
       }),
     );
     this.scene.add(this.rain);
+  }
+
+  addWaterSpray() {
+    const positions = new Float32Array(SPRAY_PARTICLE_COUNT * 3);
+    positions.fill(-100);
+    this.sprayLifetimes = new Float32Array(SPRAY_PARTICLE_COUNT);
+    this.sprayVelocities = Array.from(
+      { length: SPRAY_PARTICLE_COUNT },
+      () => new THREE.Vector3(),
+    );
+    this.sprayGeometry = new THREE.BufferGeometry();
+    this.sprayGeometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(positions, 3),
+    );
+    this.spray = new THREE.Points(
+      this.sprayGeometry,
+      new THREE.PointsMaterial({
+        color: 0xc6d2d3,
+        size: 0.16,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false,
+        sizeAttenuation: true,
+      }),
+    );
+    this.spray.frustumCulled = false;
+    this.scene.add(this.spray);
   }
 
   createHud() {
@@ -576,12 +318,12 @@ export class Game {
           <div>POS <strong>4</strong><span class="hud-muted">/ 8</span></div>
         </section>
         <section class="hud-map" aria-label="Mapa da pista">
-          <svg viewBox="0 0 170 130" role="img" aria-label="Traçado da pista">
-            <path class="map-outline" d="M47 111 C25 104 29 82 43 70 L28 55 C18 45 26 28 45 25 L98 15 C119 11 133 25 126 43 L119 58 C145 63 155 79 143 96 C132 113 109 116 96 101 L79 92 C68 108 59 116 47 111Z" />
-            <path class="map-route" d="M47 111 C25 104 29 82 43 70 L28 55 C18 45 26 28 45 25 L98 15 C119 11 133 25 126 43 L119 58 C145 63 155 79 143 96 C132 113 109 116 96 101 L79 92 C68 108 59 116 47 111Z" />
-            <circle class="map-player" cx="47" cy="111" r="4" />
+          <svg viewBox="0 0 180 140" role="img" aria-label="Traçado da pista">
+            <path class="map-outline" d="${this.view.minimapPath}" />
+            <path class="map-route" d="${this.view.minimapPath}" />
+            <circle class="map-player" data-map-player cx="90" cy="70" r="4" />
           </svg>
-          <span>DIST: <strong data-distance>480</strong>m</span>
+          <span>DIST: <strong data-distance>0</strong>m</span>
         </section>
         <button class="hud-action-button audio-toggle" data-audio-toggle type="button" aria-pressed="false">LIGAR SOM</button>
         <button class="hud-action-button camera-toggle" data-camera-toggle type="button">CÂMARA: PERSEGUIÇÃO</button>
@@ -593,7 +335,7 @@ export class Game {
     this.gearReadout = this.container.querySelector('[data-gear]');
     this.lapReadout = this.container.querySelector('[data-lap]');
     this.distanceReadout = this.container.querySelector('[data-distance]');
-    this.playerMarker = this.container.querySelector('.map-player');
+    this.playerMarker = this.container.querySelector('[data-map-player]');
     this.audioToggle = this.container.querySelector('[data-audio-toggle]');
     this.cameraToggle = this.container.querySelector('[data-camera-toggle]');
     this.audioToggle.addEventListener('click', this.toggleAudio);
@@ -602,12 +344,10 @@ export class Game {
 
   toggleCamera = () => {
     this.cameraMode = this.cameraMode === 'chase' ? 'high' : 'chase';
-    const isChaseCamera = this.cameraMode === 'chase';
-    this.camera.fov = isChaseCamera ? 65 : 58;
-    this.camera.updateProjectionMatrix();
-    this.cameraToggle.textContent = isChaseCamera
-      ? 'CÂMARA: PERSEGUIÇÃO'
-      : 'CÂMARA: ELEVADA';
+    this.cameraToggle.textContent =
+      this.cameraMode === 'chase'
+        ? 'CÂMARA: PERSEGUIÇÃO'
+        : 'CÂMARA: ELEVADA';
   };
 
   createAudioGraph() {
@@ -762,11 +502,7 @@ export class Game {
     const idleRpm = reversing ? 46 : 54;
     const rpm = idleRpm + speedRatio * (reversing ? 72 : 145);
     this.engineOscillators.forEach((oscillator, index) => {
-      oscillator.frequency.setTargetAtTime(
-        rpm * (index + 1),
-        now,
-        0.07,
-      );
+      oscillator.frequency.setTargetAtTime(rpm * (index + 1), now, 0.07);
     });
 
     const throttle = accelerating || (braking && reversing) ? 1 : 0;
@@ -815,141 +551,125 @@ export class Game {
         ? 0
         : Math.min((time - this.previousTime) / 1000, 0.05);
     this.previousTime = time;
+
     const accelerating = this.keys.has('w') || this.keys.has('arrowup');
     const braking = this.keys.has('s') || this.keys.has('arrowdown');
-    const steeringLeft = this.keys.has('a') || this.keys.has('arrowleft');
-    const steeringRight = this.keys.has('d') || this.keys.has('arrowright');
-
-    if (accelerating) {
-      if (this.speed < 0) this.speed = Math.min(0, this.speed + 24 * delta);
-      else this.speed = Math.min(MAX_SPEED, this.speed + 14 * delta);
-    } else if (braking) {
-      if (this.speed > 0) this.speed = Math.max(0, this.speed - 24 * delta);
-      else this.speed = Math.max(-8, this.speed - 5 * delta);
-    } else if (this.speed > 0) {
-      this.speed = Math.max(0, this.speed - 2.2 * delta);
-    } else {
-      this.speed = Math.min(0, this.speed + 2.2 * delta);
-    }
-
-    const steering = Number(steeringRight) - Number(steeringLeft);
-    const travelDirection = this.speed < 0 ? -1 : 1;
-    const speedRatio = Math.abs(this.speed) / MAX_SPEED;
-    this.steeringInput = THREE.MathUtils.damp(
-      this.steeringInput,
+    const steering =
+      Number(this.keys.has('d') || this.keys.has('arrowright')) -
+      Number(this.keys.has('a') || this.keys.has('arrowleft'));
+    const vehicleState = this.physics.update({
+      delta,
+      accelerating,
+      braking,
       steering,
-      steering === 0 ? 2.1 : 3.2,
-      delta,
-    );
+    });
 
-    const targetHeading =
-      -this.steeringInput * (0.035 + speedRatio * 0.28) * travelDirection;
-    this.car.rotation.y = THREE.MathUtils.damp(
-      this.car.rotation.y,
-      targetHeading,
-      2.4,
-      delta,
+    this.speed = vehicleState.speed;
+    this.steering = vehicleState.steering;
+    this.car.position.set(
+      vehicleState.position.x,
+      vehicleState.position.y - VEHICLE_BODY_OFFSET,
+      vehicleState.position.z,
     );
+    this.car.quaternion.copy(vehicleState.quaternion);
+    this.car.updateMatrixWorld(true);
 
-    const targetLateralVelocity =
-      -Math.sin(this.car.rotation.y) * Math.abs(this.speed) * 0.22;
-    this.lateralVelocity = THREE.MathUtils.damp(
-      this.lateralVelocity,
-      targetLateralVelocity,
-      this.steeringInput === 0 ? 2.3 : 3,
-      delta,
-    );
-    this.car.position.x = THREE.MathUtils.clamp(
-      this.car.position.x + this.lateralVelocity * delta,
-      -3.4,
-      3.4,
-    );
-    if (Math.abs(this.car.position.x) >= 3.4) this.lateralVelocity = 0;
-
-    const movement = this.speed * delta;
-    this.distance += Math.max(0, movement);
-    this.track.position.z += movement;
-    this.environment.position.z += movement;
+    this.distance += Math.max(0, this.speed * delta);
     this.updateAudio(accelerating, braking, steering);
-    this.updateRoad();
-    this.updateScenery();
     this.updateRain(delta);
+    this.updateWaterSpray(delta);
     this.updateCamera(delta);
     this.updateHud();
-    this.renderer.render(this.scene, this.camera);
-  }
-
-  updateRoad() {
-    for (const tile of this.roadTiles) {
-      if (tile.position.z + this.track.position.z > ROAD_LENGTH / 2) {
-        tile.position.z -= WORLD_LENGTH;
-      } else if (
-        tile.position.z + this.track.position.z <
-        -WORLD_LENGTH + ROAD_LENGTH / 2
-      ) {
-        tile.position.z += WORLD_LENGTH;
-      }
-    }
-  }
-
-  updateScenery() {
-    for (const object of this.scenery) {
-      const worldZ = object.position.z + this.environment.position.z;
-      if (worldZ > 28) {
-        object.position.z -= 260;
-      } else if (worldZ < -232) {
-        object.position.z += 260;
-      }
-    }
+    this.view.render();
   }
 
   updateRain(delta) {
     const positions = this.rainGeometry.attributes.position;
     for (let index = 0; index < positions.count; index += 2) {
-      let y = positions.getY(index) - 18 * delta;
-      let z = positions.getZ(index) + this.speed * delta * 0.8;
-      if (y < 0 || z > 14) {
-        y = 12 + Math.random() * 8;
-        z = -55 - Math.random() * 18;
+      let y = positions.getY(index) - 19 * delta;
+      let z = positions.getZ(index) + this.speed * delta * 0.85;
+      if (y < 0 || z > 18) {
+        y = 12 + Math.random() * 11;
+        z = -62 - Math.random() * 20;
       }
       positions.setY(index, y);
-      positions.setY(index + 1, y - 0.65);
+      positions.setY(index + 1, y - 0.72);
       positions.setZ(index, z);
       positions.setZ(index + 1, z);
+    }
+    positions.needsUpdate = true;
+    this.rain.position.copy(this.car.position);
+    this.rain.quaternion.copy(this.car.quaternion);
+  }
+
+  updateWaterSpray(delta) {
+    const positions = this.sprayGeometry.attributes.position;
+    const speedRatio = THREE.MathUtils.clamp(Math.abs(this.speed) / MAX_SPEED, 0, 1);
+    const activeCount = Math.floor(speedRatio * SPRAY_PARTICLE_COUNT);
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.car.quaternion);
+    const rearward = forward.negate();
+
+    for (let index = 0; index < SPRAY_PARTICLE_COUNT; index += 1) {
+      if (index >= activeCount || speedRatio < 0.08) {
+        this.sprayLifetimes[index] = 0;
+        positions.setXYZ(index, this.car.position.x, -100, this.car.position.z);
+        continue;
+      }
+
+      if (this.sprayLifetimes[index] <= 0) {
+        const side = index % 2 === 0 ? -0.75 : 0.75;
+        const spawn = this.car.localToWorld(
+          new THREE.Vector3(side, 0.12, 1.95),
+        );
+        positions.setXYZ(index, spawn.x, spawn.y, spawn.z);
+        this.sprayVelocities[index]
+          .copy(rearward)
+          .multiplyScalar(0.8 + speedRatio * 2.2)
+          .add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 2, 0));
+        this.sprayLifetimes[index] = 0.3 + Math.random() * 0.55;
+      }
+
+      const velocity = this.sprayVelocities[index];
+      velocity.y -= 2.8 * delta;
+      positions.setXYZ(
+        index,
+        positions.getX(index) + velocity.x * delta,
+        positions.getY(index) + velocity.y * delta,
+        positions.getZ(index) + velocity.z * delta,
+      );
+      this.sprayLifetimes[index] -= delta;
     }
     positions.needsUpdate = true;
   }
 
   updateCamera(delta) {
     const isChaseCamera = this.cameraMode === 'chase';
-    const cameraHeight = isChaseCamera ? 3.3 : 6.1;
-    const cameraDistance = isChaseCamera ? 8.5 : 12.5;
-    const lookAhead = isChaseCamera ? 15 : 24;
-    const targetX = this.car.position.x + Math.sin(this.car.rotation.y) * 1.1;
+    const speedRatio = THREE.MathUtils.clamp(Math.abs(this.speed) / MAX_SPEED, 0, 1);
+    const cameraHeight = isChaseCamera ? 3.8 : 9.2;
+    const cameraDistance = isChaseCamera ? 9.5 : 17;
+    const lookAhead = isChaseCamera ? 14 : 24;
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.car.quaternion);
+    const targetPosition = this.car.position
+      .clone()
+      .addScaledVector(forward, -cameraDistance);
+    targetPosition.y += cameraHeight;
 
-    this.camera.position.x = THREE.MathUtils.damp(
-      this.camera.position.x,
-      targetX,
-      isChaseCamera ? 3.2 : 2.5,
-      delta,
-    );
-    this.camera.position.y = THREE.MathUtils.damp(
-      this.camera.position.y,
-      cameraHeight,
-      2.5,
-      delta,
-    );
-    this.camera.position.z = THREE.MathUtils.damp(
-      this.camera.position.z,
-      this.car.position.z + cameraDistance,
-      2.5,
-      delta,
-    );
-    this.camera.lookAt(
-      this.car.position.x * 0.45,
-      isChaseCamera ? 1.15 : 1.1,
-      this.car.position.z - lookAhead,
-    );
+    const followBlend = 1 - Math.exp(-(isChaseCamera ? 4.2 : 2.8) * delta);
+    this.camera.position.lerp(targetPosition, followBlend);
+
+    const target = this.car.position
+      .clone()
+      .addScaledVector(forward, lookAhead);
+    target.y += 1.1;
+    this.camera.lookAt(target);
+    this.camera.rotateZ(-this.steering * speedRatio * 0.035);
+
+    const targetFov = (isChaseCamera ? 64 : 57) + speedRatio * 12;
+    const previousFov = this.camera.fov;
+    this.camera.fov += (targetFov - this.camera.fov) * followBlend;
+    if (Math.abs(this.camera.fov - previousFov) > 0.01) {
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   updateHud() {
@@ -958,22 +678,18 @@ export class Game {
       this.speed < -0.15
         ? 'R'
         : String(Math.min(6, Math.floor(this.speed / 6.5) + 1));
-    const lap = Math.min(3, Math.floor(this.distance / 1200) + 1);
-    const remaining = Math.max(0, 480 - Math.floor(this.distance % 480));
-    const progress = (this.distance % 900) / 900;
+    const lap = Math.min(3, Math.floor(this.distance / this.view.trackLength) + 1);
+    const mapPoint = this.view.getMapPointAtPosition(this.car.position);
 
     this.speedReadout.textContent = String(kilometresPerHour).padStart(3, '0');
     this.gearReadout.textContent = String(gear);
     this.lapReadout.textContent = String(lap);
-    this.distanceReadout.textContent = String(remaining);
-    this.playerMarker.setAttribute('cx', String(47 + Math.sin(progress * Math.PI * 2) * 30));
-    this.playerMarker.setAttribute('cy', String(70 + Math.cos(progress * Math.PI * 2) * 35));
+    this.distanceReadout.textContent = String(Math.floor(this.distance));
+    this.playerMarker.setAttribute('cx', String(mapPoint.x));
+    this.playerMarker.setAttribute('cy', String(mapPoint.y));
   }
 
   handleResize = () => {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.view.resize();
   };
 }
