@@ -17,7 +17,7 @@ body,
 
 body {
   overflow: hidden;
-  background: #1b2529;
+  background: #151d20;
 }
 
 canvas {
@@ -122,11 +122,7 @@ canvas {
   position: absolute;
   right: clamp(20px, 3vw, 44px);
   bottom: clamp(18px, 3.2vh, 34px);
-  width: clamp(115px, 13vw, 170px);
-  padding: 8px 10px 7px;
-  border: 1px solid rgba(224, 233, 232, 0.18);
-  background: rgba(16, 23, 26, 0.34);
-  backdrop-filter: blur(5px);
+  width: clamp(105px, 12vw, 154px);
   text-align: center;
   font-size: 11px;
   letter-spacing: 0.08em;
@@ -136,7 +132,7 @@ canvas {
   display: block;
   width: 100%;
   overflow: visible;
-  margin-bottom: 5px;
+  margin-bottom: 2px;
 }
 
 .map-outline {
@@ -161,6 +157,12 @@ canvas {
   stroke-width: 1.8px;
 }
 
+.map-rival {
+  fill: rgba(225, 233, 231, 0.72);
+  stroke: rgba(18, 22, 23, 0.8);
+  stroke-width: 0.8px;
+}
+
 .hud-map strong {
   font-weight: 400;
 }
@@ -168,29 +170,60 @@ canvas {
 .hud-action-button {
   position: absolute;
   left: 50%;
-  padding: 8px 11px;
-  border: 1px solid rgba(224, 233, 232, 0.3);
-  background: rgba(16, 23, 26, 0.52);
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid rgba(224, 233, 232, 0.2);
+  border-radius: 50%;
+  background: rgba(16, 23, 26, 0.22);
   color: rgba(233, 239, 237, 0.86);
   font: inherit;
-  font-size: 10px;
-  letter-spacing: 0.08em;
   cursor: pointer;
   pointer-events: auto;
 }
 
 .audio-toggle {
-  top: 24px;
+  top: 22px;
   transform: translateX(-50%);
 }
 
-.camera-toggle {
-  top: 62px;
-  transform: translateX(-50%);
+.audio-toggle svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.audio-toggle svg path:first-child {
+  fill: currentColor;
+  stroke: none;
+}
+
+.audio-wave {
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.audio-muted {
+  opacity: 1;
+  transition: opacity 160ms ease;
+}
+
+.audio-toggle[aria-pressed='true'] .audio-wave {
+  opacity: 1;
+}
+
+.audio-toggle[aria-pressed='true'] .audio-muted {
+  opacity: 0;
 }
 
 .hud-action-button:hover {
-  background: rgba(15, 19, 20, 0.68);
+  background: rgba(15, 19, 20, 0.48);
 }
 
 .hud-action-button:focus-visible {
@@ -207,6 +240,12 @@ canvas {
   font-size: 9px;
   letter-spacing: 0.12em;
   line-height: 1.8;
+  transition: opacity 450ms ease, visibility 450ms ease;
+}
+
+.hud-controls.is-hidden {
+  visibility: hidden;
+  opacity: 0;
 }
 
 .hud-controls i {

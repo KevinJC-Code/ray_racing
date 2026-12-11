@@ -22,12 +22,15 @@ export class Game {
     this.speed = 0;
     this.distance = 0;
     this.steering = 0;
+    this.hasAccelerated = false;
     this.cameraMode = 'chase';
+    this.chaseCameraDistance = 5.8;
     this.audioContext = null;
     this.audioEnabled = false;
     this.lastAudioGear = null;
 
     this.car = this.addCar();
+    this.previousCameraCarPosition = this.car.position.clone();
     this.addRain();
     this.addWaterSpray();
     this.createHud();
@@ -103,48 +106,31 @@ export class Game {
 
   addVehicleLights(car) {
     const headlampMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffe6b2,
-      emissive: 0xffd88b,
-      emissiveIntensity: 5.2,
-      roughness: 0.24,
+      color: 0xb9c3c0,
+      emissive: 0xffd99b,
+      emissiveIntensity: 1.25,
+      roughness: 0.28,
     });
-    const tailLampMaterial = new THREE.MeshStandardMaterial({
-      color: 0x7d1e16,
-      emissive: 0xff271d,
-      emissiveIntensity: 3.8,
-      roughness: 0.3,
-    });
-
-    for (const x of [-0.82, 0.82]) {
+    for (const side of [-1, 1]) {
+      const x = side * 0.72;
       const headlamp = new THREE.Mesh(
         new THREE.BoxGeometry(0.34, 0.14, 0.08),
         headlampMaterial,
       );
-      headlamp.position.set(x, 0.68, -2.24);
+      headlamp.position.set(x, 0.43, -2.32);
       car.add(headlamp);
 
       const spotlight = new THREE.SpotLight(
         0xffe3b2,
-        95,
-        72,
-        Math.PI / 7,
-        0.62,
-        1.4,
+        22,
+        42,
+        Math.PI / 10,
+        0.78,
+        2,
       );
-      spotlight.position.set(x, 0.72, -2.18);
-      spotlight.target.position.set(x * 1.3, 0.1, -28);
+      spotlight.position.set(x, 0.49, -2.3);
+      spotlight.target.position.set(x * 1.15, -1.2, -18);
       car.add(spotlight, spotlight.target);
-
-      const tailLamp = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.24, 0.08),
-        tailLampMaterial,
-      );
-      tailLamp.position.set(x, 0.6, 2.24);
-      car.add(tailLamp);
-
-      const rearGlow = new THREE.PointLight(0xff3028, 2.8, 8, 2);
-      rearGlow.position.set(x, 0.62, 2.35);
-      car.add(rearGlow);
     }
   }
 
@@ -206,20 +192,6 @@ export class Game {
     );
     bumper.position.set(0, 0.42, 1.82);
     car.add(bumper);
-
-    const tailLamps = new THREE.MeshStandardMaterial({
-      color: 0x7d1e16,
-      emissive: 0xf02b16,
-      emissiveIntensity: 1.5,
-    });
-    for (const x of [-0.72, 0.72]) {
-      const lamp = new THREE.Mesh(
-        new THREE.BoxGeometry(0.32, 0.3, 0.09),
-        tailLamps,
-      );
-      lamp.position.set(x, 0.84, 1.86);
-      car.add(lamp);
-    }
 
     const wheelGeometry = new THREE.CylinderGeometry(0.39, 0.39, 0.28, 16);
     const wheelMaterial = new THREE.MeshStandardMaterial({
@@ -321,13 +293,19 @@ export class Game {
           <svg viewBox="0 0 180 140" role="img" aria-label="Traçado da pista">
             <path class="map-outline" d="${this.view.minimapPath}" />
             <path class="map-route" d="${this.view.minimapPath}" />
+            <g data-map-rivals></g>
             <circle class="map-player" data-map-player cx="90" cy="70" r="4" />
           </svg>
           <span>DIST: <strong data-distance>0</strong>m</span>
         </section>
-        <button class="hud-action-button audio-toggle" data-audio-toggle type="button" aria-pressed="false">LIGAR SOM</button>
-        <button class="hud-action-button camera-toggle" data-camera-toggle type="button">CÂMARA: PERSEGUIÇÃO</button>
-        <div class="hud-controls">W / ↑ ACELERAR <i></i> A D / ← → VIRAR <i></i> S / ↓ TRAVAR / RECUAR <i></i> C: CÂMARA</div>
+        <button class="hud-action-button audio-toggle" data-audio-toggle type="button" aria-label="Ativar som" title="Ativar som" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9v6h4l5 4V5L8 9H4Z" />
+            <path class="audio-wave" d="M16 9a5 5 0 0 1 0 6m2-9a8 8 0 0 1 0 12" />
+            <path class="audio-muted" d="m16 9 5 6m0-6-5 6" />
+          </svg>
+        </button>
+        <div class="hud-controls" data-controls-hint>W / ↑ ACELERAR <i></i> A D / ← → VIRAR <i></i> S / ↓ TRAVAR / RECUAR <i></i> C: CÂMARA</div>
       </div>`,
     );
 
@@ -337,17 +315,29 @@ export class Game {
     this.distanceReadout = this.container.querySelector('[data-distance]');
     this.playerMarker = this.container.querySelector('[data-map-player]');
     this.audioToggle = this.container.querySelector('[data-audio-toggle]');
-    this.cameraToggle = this.container.querySelector('[data-camera-toggle]');
+    this.controlsHint = this.container.querySelector('[data-controls-hint]');
+    const rivalGroup = this.container.querySelector('[data-map-rivals]');
+    const rivalPhases = [0.08, 0.19, 0.31, 0.43, 0.57, 0.72, 0.86];
+    this.rivalMarkers = rivalPhases.map((phase) => {
+      const point = this.view.getMapPointAtDistance(
+        this.view.trackLength * phase,
+      );
+      const marker = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'circle',
+      );
+      marker.setAttribute('class', 'map-rival');
+      marker.setAttribute('cx', String(point.x));
+      marker.setAttribute('cy', String(point.y));
+      marker.setAttribute('r', '2.4');
+      rivalGroup.appendChild(marker);
+      return marker;
+    });
     this.audioToggle.addEventListener('click', this.toggleAudio);
-    this.cameraToggle.addEventListener('click', this.toggleCamera);
   }
 
   toggleCamera = () => {
     this.cameraMode = this.cameraMode === 'chase' ? 'high' : 'chase';
-    this.cameraToggle.textContent =
-      this.cameraMode === 'chase'
-        ? 'CÂMARA: PERSEGUIÇÃO'
-        : 'CÂMARA: ELEVADA';
   };
 
   createAudioGraph() {
@@ -431,8 +421,7 @@ export class Game {
       .resume()
       .then(() => {
         this.audioEnabled = true;
-        this.audioToggle.textContent = 'DESLIGAR SOM';
-        this.audioToggle.setAttribute('aria-pressed', 'true');
+        this.setAudioToggleState(true);
       })
       .catch((error) => {
         console.error('Não foi possível ativar o áudio do jogo.', error);
@@ -450,14 +439,20 @@ export class Game {
       .suspend()
       .then(() => {
         this.audioEnabled = false;
-        this.audioToggle.textContent = 'LIGAR SOM';
-        this.audioToggle.setAttribute('aria-pressed', 'false');
+        this.setAudioToggleState(false);
       })
       .catch((error) => {
         console.error('Não foi possível desligar o áudio do jogo.', error);
         this.showAudioError('Não foi possível desligar o áudio do jogo.');
       });
   };
+
+  setAudioToggleState(enabled) {
+    const label = enabled ? 'Desligar som' : 'Ativar som';
+    this.audioToggle.setAttribute('aria-label', label);
+    this.audioToggle.setAttribute('title', label);
+    this.audioToggle.setAttribute('aria-pressed', String(enabled));
+  }
 
   showAudioError(message) {
     const errorMessage = document.createElement('p');
@@ -553,6 +548,10 @@ export class Game {
     this.previousTime = time;
 
     const accelerating = this.keys.has('w') || this.keys.has('arrowup');
+    if (accelerating && !this.hasAccelerated) {
+      this.hasAccelerated = true;
+      this.controlsHint.classList.add('is-hidden');
+    }
     const braking = this.keys.has('s') || this.keys.has('arrowdown');
     const steering =
       Number(this.keys.has('d') || this.keys.has('arrowright')) -
@@ -645,26 +644,43 @@ export class Game {
   updateCamera(delta) {
     const isChaseCamera = this.cameraMode === 'chase';
     const speedRatio = THREE.MathUtils.clamp(Math.abs(this.speed) / MAX_SPEED, 0, 1);
-    const cameraHeight = isChaseCamera ? 3.8 : 9.2;
-    const cameraDistance = isChaseCamera ? 9.5 : 17;
-    const lookAhead = isChaseCamera ? 14 : 24;
+    const forwardSpeedRatio = THREE.MathUtils.clamp(
+      Math.max(0, this.speed) / MAX_SPEED,
+      0,
+      1,
+    );
+    const cameraHeight = isChaseCamera ? 2.5 : 9.2;
+    const desiredChaseDistance = 5.8 + forwardSpeedRatio * 0.2;
+    const distanceResponse =
+      desiredChaseDistance < this.chaseCameraDistance ? 1.25 : 3.5;
+    const distanceBlend = 1 - Math.exp(-distanceResponse * delta);
+    this.chaseCameraDistance +=
+      (desiredChaseDistance - this.chaseCameraDistance) * distanceBlend;
+    const cameraDistance = isChaseCamera ? this.chaseCameraDistance : 17;
+    const lookAhead = isChaseCamera ? 4.5 : 24;
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.car.quaternion);
-    const targetPosition = this.car.position
+    const targetOffset = forward
       .clone()
-      .addScaledVector(forward, -cameraDistance);
-    targetPosition.y += cameraHeight;
+      .multiplyScalar(-cameraDistance);
+    targetOffset.y += cameraHeight;
 
-    const followBlend = 1 - Math.exp(-(isChaseCamera ? 4.2 : 2.8) * delta);
-    this.camera.position.lerp(targetPosition, followBlend);
+    const relativeCameraPosition = this.camera.position
+      .clone()
+      .sub(this.previousCameraCarPosition);
+
+    const followBlend = 1 - Math.exp(-(isChaseCamera ? 5 : 2.8) * delta);
+    relativeCameraPosition.lerp(targetOffset, followBlend);
+    this.camera.position.copy(this.car.position).add(relativeCameraPosition);
+    this.previousCameraCarPosition.copy(this.car.position);
 
     const target = this.car.position
       .clone()
       .addScaledVector(forward, lookAhead);
-    target.y += 1.1;
+    target.y += isChaseCamera ? 0.85 : 1.1;
     this.camera.lookAt(target);
-    this.camera.rotateZ(-this.steering * speedRatio * 0.035);
+    this.camera.rotateZ(-this.steering * speedRatio * 0.045);
 
-    const targetFov = (isChaseCamera ? 64 : 57) + speedRatio * 12;
+    const targetFov = isChaseCamera ? 60 : 57;
     const previousFov = this.camera.fov;
     this.camera.fov += (targetFov - this.camera.fov) * followBlend;
     if (Math.abs(this.camera.fov - previousFov) > 0.01) {

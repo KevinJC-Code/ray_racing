@@ -10,9 +10,9 @@ export function createEffectComposer(renderer, scene, camera) {
   composer.addPass(
     new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.38,
-      0.52,
-      0.84,
+      0.12,
+      0.34,
+      0.97,
     ),
   );
   composer.addPass(new OutputPass());

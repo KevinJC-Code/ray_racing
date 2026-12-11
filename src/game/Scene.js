@@ -4,7 +4,6 @@ import { createEffectComposer } from './EffectComposer.js';
 
 const ROAD_HALF_WIDTH = 7;
 const LEFT_BARRIER_OFFSET = 8.05;
-const RIGHT_BARRIER_OFFSET = 8.1;
 const MAP_WIDTH = 180;
 const MAP_HEIGHT = 140;
 const MAP_PADDING = 10;
@@ -31,27 +30,82 @@ export function createTrackCurve() {
   return new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5);
 }
 
-function createRoughnessTexture() {
-  const size = 256;
-  const data = new Uint8Array(size * size * 4);
-  let seed = 127;
-  for (let index = 0; index < size * size; index += 1) {
-    seed = (seed * 16807) % 2147483647;
-    const noise = seed / 2147483647;
-    const value = 48 + Math.floor(noise * 174);
-    const offset = index * 4;
-    data[offset] = value;
-    data[offset + 1] = value;
-    data[offset + 2] = value;
-    data[offset + 3] = 255;
-  }
+function clamp(value, minimum = 0, maximum = 1) {
+  return Math.max(minimum, Math.min(maximum, value));
+}
 
-  const texture = new THREE.DataTexture(
-    data,
-    size,
-    size,
-    THREE.RGBAFormat,
+function hashNoise(x, y, seed) {
+  const value = Math.sin(
+    (x + seed * 17.13) * 127.1 + (y - seed * 9.71) * 311.7,
+  ) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+const NOISE_GRADIENTS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [0.7071, 0.7071],
+  [-0.7071, 0.7071],
+  [0.7071, -0.7071],
+  [-0.7071, -0.7071],
+];
+
+function perlinNoise(x, y, seed) {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const tx = x - x0;
+  const ty = y - y0;
+  const fade = (value) => value * value * value * (value * (value * 6 - 15) + 10);
+  const gradient = (gridX, gridY, offsetX, offsetY) => {
+    const index = Math.floor(
+      hashNoise(gridX, gridY, seed) * NOISE_GRADIENTS.length,
+    );
+    const direction = NOISE_GRADIENTS[index];
+    return direction[0] * offsetX + direction[1] * offsetY;
+  };
+  const sx = fade(tx);
+  const sy = fade(ty);
+  const top = THREE.MathUtils.lerp(
+    gradient(x0, y0, tx, ty),
+    gradient(x0 + 1, y0, tx - 1, ty),
+    sx,
   );
+  const bottom = THREE.MathUtils.lerp(
+    gradient(x0, y0 + 1, tx, ty - 1),
+    gradient(x0 + 1, y0 + 1, tx - 1, ty - 1),
+    sx,
+  );
+  return clamp(THREE.MathUtils.lerp(top, bottom, sy) * 0.7 + 0.5);
+}
+
+function fractalNoise(x, y, seed, octaves = 5) {
+  let frequency = 1;
+  let amplitude = 0.55;
+  let total = 0;
+  let weight = 0;
+  for (let octave = 0; octave < octaves; octave += 1) {
+    total += perlinNoise(x * frequency, y * frequency, seed + octave * 13) * amplitude;
+    weight += amplitude;
+    frequency *= 2.03;
+    amplitude *= 0.48;
+  }
+  return total / weight;
+}
+
+function makeCanvasTexture(pixels, size, colorSpace = THREE.NoColorSpace) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Não foi possível criar a textura procedural.');
+  const image = context.createImageData(size, size);
+  image.data.set(pixels);
+  context.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = colorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -59,6 +113,76 @@ function createRoughnessTexture() {
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
   return texture;
+}
+
+function createProceduralSurfaceMaps({
+  baseColor,
+  seed,
+  roughnessMin,
+  roughnessMax,
+  contrast = 1,
+  size = 256,
+}) {
+  const heightField = new Float32Array(size * size);
+  const colorPixels = new Uint8ClampedArray(size * size * 4);
+  const roughnessPixels = new Uint8ClampedArray(size * size * 4);
+  const normalPixels = new Uint8ClampedArray(size * size * 4);
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = x / size;
+      const v = y / size;
+      const broad = fractalNoise(u * 7.5, v * 9, seed, 5);
+      const detail = fractalNoise(u * 58, v * 64, seed + 29, 3);
+      const height = clamp(broad * 0.72 + detail * 0.28);
+      const offset = y * size + x;
+      const pixelOffset = offset * 4;
+      heightField[offset] = height;
+
+      const variation = (0.62 + height * 0.7) * contrast;
+      colorPixels[pixelOffset] = clamp(baseColor[0] * variation, 0, 255);
+      colorPixels[pixelOffset + 1] = clamp(baseColor[1] * variation, 0, 255);
+      colorPixels[pixelOffset + 2] = clamp(baseColor[2] * variation, 0, 255);
+      colorPixels[pixelOffset + 3] = 255;
+
+      const roughness =
+        roughnessMin + height * (roughnessMax - roughnessMin);
+      const roughnessByte = Math.round(roughness * 255);
+      roughnessPixels[pixelOffset] = roughnessByte;
+      roughnessPixels[pixelOffset + 1] = roughnessByte;
+      roughnessPixels[pixelOffset + 2] = roughnessByte;
+      roughnessPixels[pixelOffset + 3] = 255;
+    }
+  }
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const left = heightField[y * size + (x + size - 1) % size];
+      const right = heightField[y * size + (x + 1) % size];
+      const up = heightField[((y + size - 1) % size) * size + x];
+      const down = heightField[((y + 1) % size) * size + x];
+      const normalX = (left - right) * 2.3;
+      const normalY = (up - down) * 2.3;
+      const normalLength = Math.hypot(normalX, normalY, 1);
+      const offset = (y * size + x) * 4;
+      normalPixels[offset] = Math.round(
+        (normalX / normalLength * 0.5 + 0.5) * 255,
+      );
+      normalPixels[offset + 1] = Math.round(
+        (normalY / normalLength * 0.5 + 0.5) * 255,
+      );
+      normalPixels[offset + 2] = Math.round(
+        (1 / normalLength * 0.5 + 0.5) * 255,
+      );
+      normalPixels[offset + 3] = 255;
+    }
+  }
+
+  return {
+    map: makeCanvasTexture(colorPixels, size, THREE.SRGBColorSpace),
+    roughnessMap: makeCanvasTexture(roughnessPixels, size),
+    normalMap: makeCanvasTexture(normalPixels, size),
+  };
 }
 
 export class GameScene {
@@ -89,6 +213,27 @@ export class GameScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this._createEnvironmentMap();
+    this.asphaltMaps = createProceduralSurfaceMaps({
+      baseColor: [34, 43, 46],
+      seed: 11,
+      roughnessMin: 0.18,
+      roughnessMax: 0.76,
+      contrast: 0.84,
+    });
+    this.rockMaps = createProceduralSurfaceMaps({
+      baseColor: [56, 64, 65],
+      seed: 37,
+      roughnessMin: 0.42,
+      roughnessMax: 0.98,
+      contrast: 1.18,
+    });
+    this.concreteMaps = createProceduralSurfaceMaps({
+      baseColor: [54, 60, 61],
+      seed: 83,
+      roughnessMin: 0.58,
+      roughnessMax: 0.98,
+      contrast: 0.9,
+    });
     this.composer = createEffectComposer(this.renderer, this.scene, this.camera);
     container.appendChild(this.renderer.domElement);
 
@@ -186,13 +331,16 @@ export class GameScene {
     geometry.computeVertexNormals();
 
     const asphalt = new THREE.MeshPhysicalMaterial({
-      color: 0x3b474b,
-      roughness: 0.28,
-      roughnessMap: createRoughnessTexture(),
-      metalness: 0.2,
-      envMapIntensity: 0.8,
-      clearcoat: 0.28,
-      clearcoatRoughness: 0.32,
+      color: 0xffffff,
+      map: this.asphaltMaps.map,
+      roughness: 0.62,
+      roughnessMap: this.asphaltMaps.roughnessMap,
+      normalMap: this.asphaltMaps.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      metalness: 0.14,
+      envMapIntensity: 1.05,
+      clearcoat: 0.48,
+      clearcoatRoughness: 0.16,
     });
     this.road = new THREE.Mesh(geometry, asphalt);
     this.road.receiveShadow = true;
@@ -249,13 +397,28 @@ export class GameScene {
 
   _addPuddles() {
     const count = 52;
+    const puddleGeometry = new THREE.CircleGeometry(1, 18);
+    const puddlePositions = puddleGeometry.attributes.position;
+    for (let index = 1; index < puddlePositions.count; index += 1) {
+      const angle = Math.atan2(
+        puddlePositions.getY(index),
+        puddlePositions.getX(index),
+      );
+      const irregularity = 0.82 + hashNoise(index, 7, 19) * 0.34;
+      puddlePositions.setXY(
+        index,
+        Math.cos(angle) * irregularity,
+        Math.sin(angle) * irregularity,
+      );
+    }
+    puddleGeometry.computeVertexNormals();
     const puddles = this._createInstances(
-      new THREE.CircleGeometry(1, 10),
+      puddleGeometry,
       new THREE.MeshPhysicalMaterial({
-        color: 0x78898d,
-        roughness: 0.055,
-        metalness: 0.38,
-        envMapIntensity: 1.4,
+        color: 0x89999b,
+        roughness: 0.035,
+        metalness: 0.52,
+        envMapIntensity: 1.8,
         transparent: true,
         opacity: 0.57,
         depthWrite: false,
@@ -309,25 +472,12 @@ export class GameScene {
       }),
       Math.ceil(segmentCount / 2),
     );
-    const rightBlocks = this._createInstances(
-      new THREE.BoxGeometry(0.96, 0.94, segmentLength + 0.12),
-      new THREE.MeshStandardMaterial({
-        color: 0x666d6e,
-        roughness: 0.83,
-        metalness: 0.04,
-      }),
-      segmentCount,
-    );
-
     for (let index = 0; index < segmentCount; index += 1) {
       const distance = (index + 0.5) * segmentLength;
       const frame = this.getTrackFrame(distance);
       const leftPosition = frame.position
         .clone()
         .addScaledVector(frame.right, -LEFT_BARRIER_OFFSET);
-      const rightPosition = frame.position
-        .clone()
-        .addScaledVector(frame.right, RIGHT_BARRIER_OFFSET);
 
       this._placeInstance(
         leftRails,
@@ -355,61 +505,22 @@ export class GameScene {
         );
       }
 
-      this._placeInstance(
-        rightBlocks,
-        index,
-        new THREE.Vector3(rightPosition.x, 0.47, rightPosition.z),
-        frame.yaw,
-      );
-
-      this.collisionBarriers.push(
-        {
-          x: leftPosition.x,
-          z: leftPosition.z,
-          yaw: frame.yaw,
-          length: segmentLength + 0.16,
-          width: 0.42,
-          height: 1.12,
-        },
-        {
-          x: rightPosition.x,
-          z: rightPosition.z,
-          yaw: frame.yaw,
-          length: segmentLength + 0.12,
-          width: 0.96,
-          height: 0.94,
-        },
-      );
+      this.collisionBarriers.push({
+        x: leftPosition.x,
+        z: leftPosition.z,
+        yaw: frame.yaw,
+        length: segmentLength + 0.16,
+        width: 0.42,
+        height: 1.12,
+      });
     }
 
-    this.scene.add(leftRails, leftPosts, rightBlocks);
-    this._addBarrierReflectors(segmentCount);
-  }
-
-  _addBarrierReflectors(segmentCount) {
-    const count = Math.ceil(segmentCount / 4);
-    const reflectors = this._createInstances(
-      new THREE.BoxGeometry(0.12, 0.24, 0.16),
-      new THREE.MeshBasicMaterial({ color: 0xe6b276 }),
-      count,
-    );
-    for (let index = 0; index < count; index += 1) {
-      const frame = this.getTrackFrame(index * 4 * (this.trackLength / segmentCount));
-      const position = frame.position
-        .clone()
-        .addScaledVector(frame.right, RIGHT_BARRIER_OFFSET - 0.5);
-      this._placeInstance(
-        reflectors,
-        index,
-        new THREE.Vector3(position.x, 0.55, position.z),
-        frame.yaw,
-      );
-    }
-    this.scene.add(reflectors);
+    this.scene.add(leftRails, leftPosts);
   }
 
   _addIndustrialScenery() {
     this._addFenceAndPowerLines();
+    this._addArcLights();
     this._addFactories();
     this._addPipeCrossings();
     this._addRockyHills();
@@ -526,6 +637,89 @@ export class GameScene {
     this._addPowerLines();
   }
 
+  _addArcLights() {
+    const count = Math.ceil(this.trackLength / 42);
+    const poles = this._createInstances(
+      new THREE.CylinderGeometry(0.08, 0.13, 7.1, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0x4d595c,
+        roughness: 0.48,
+        metalness: 0.72,
+      }),
+      count,
+    );
+    const arms = this._createInstances(
+      new THREE.BoxGeometry(2.6, 0.1, 0.12),
+      new THREE.MeshStandardMaterial({
+        color: 0x606c6e,
+        roughness: 0.42,
+        metalness: 0.78,
+      }),
+      count,
+    );
+    const fixtures = this._createInstances(
+      new THREE.BoxGeometry(0.58, 0.16, 0.36),
+      new THREE.MeshStandardMaterial({
+        color: 0x283033,
+        emissive: 0xffd49a,
+        emissiveIntensity: 1.15,
+        roughness: 0.34,
+        metalness: 0.35,
+      }),
+      count,
+    );
+
+    for (let index = 0; index < count; index += 1) {
+      const frame = this.getTrackFrame(index * (this.trackLength / count));
+      const polePosition = frame.position
+        .clone()
+        .addScaledVector(frame.right, -10.8);
+      this._placeInstance(
+        poles,
+        index,
+        new THREE.Vector3(polePosition.x, 3.55, polePosition.z),
+        frame.yaw,
+      );
+      const armPosition = polePosition
+        .clone()
+        .addScaledVector(frame.right, 1.25);
+      this._placeInstance(
+        arms,
+        index,
+        new THREE.Vector3(armPosition.x, 6.75, armPosition.z),
+        frame.yaw,
+        [1, 1, 1],
+        -0.08,
+      );
+      const lampPosition = polePosition
+        .clone()
+        .addScaledVector(frame.right, 2.25);
+      this._placeInstance(
+        fixtures,
+        index,
+        new THREE.Vector3(lampPosition.x, 6.62, lampPosition.z),
+        frame.yaw,
+      );
+
+      if (index % 3 === 0) {
+        const spotlight = new THREE.SpotLight(
+          0xffd29a,
+          42,
+          25,
+          Math.PI / 3.5,
+          0.72,
+          1.7,
+        );
+        spotlight.position.set(lampPosition.x, 6.5, lampPosition.z);
+        spotlight.target.position.copy(frame.position);
+        spotlight.target.position.y = 0.1;
+        this.scene.add(spotlight, spotlight.target);
+      }
+    }
+
+    this.scene.add(poles, arms, fixtures);
+  }
+
   _addPowerLines() {
     const segmentCount = Math.ceil(this.trackLength / 4);
     const positions = [];
@@ -567,8 +761,12 @@ export class GameScene {
     const buildings = this._createInstances(
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshStandardMaterial({
-        color: 0x343e41,
-        roughness: 0.91,
+        color: 0xffffff,
+        map: this.concreteMaps.map,
+        roughnessMap: this.concreteMaps.roughnessMap,
+        normalMap: this.concreteMaps.normalMap,
+        normalScale: new THREE.Vector2(0.28, 0.28),
+        roughness: 0.88,
         metalness: 0.13,
       }),
       count * 2,
@@ -590,6 +788,15 @@ export class GameScene {
         metalness: 0.34,
       }),
       count,
+    );
+    const externalPipes = this._createInstances(
+      new THREE.CylinderGeometry(0.13, 0.13, 1, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0x707b7d,
+        roughness: 0.32,
+        metalness: 0.82,
+      }),
+      count * 3,
     );
     const windows = this._createInstances(
       new THREE.BoxGeometry(0.85, 0.75, 0.06),
@@ -651,6 +858,30 @@ export class GameScene {
         [1, height * 0.34, 1],
       );
 
+      const pipeSide = position
+        .clone()
+        .addScaledVector(frame.right, width * 0.5 + 0.2);
+      for (let pipe = 0; pipe < 2; pipe += 1) {
+        const pipePosition = pipeSide
+          .clone()
+          .addScaledVector(frame.tangent, (pipe === 0 ? -1 : 1) * depth * 0.28);
+        this._placeInstance(
+          externalPipes,
+          index * 3 + pipe,
+          new THREE.Vector3(pipePosition.x, height * 0.5, pipePosition.z),
+          frame.yaw,
+          [1, height * 0.82, 1],
+        );
+      }
+      const crossPipePosition = pipeSide
+        .clone()
+        .addScaledVector(frame.tangent, depth * 0.36);
+      this.dummy.position.set(crossPipePosition.x, 3.1, crossPipePosition.z);
+      this.dummy.rotation.set(Math.PI / 2, frame.yaw, 0);
+      this.dummy.scale.set(1, depth * 0.76, 1);
+      this.dummy.updateMatrix();
+      externalPipes.setMatrixAt(index * 3 + 2, this.dummy.matrix);
+
       for (let window = 0; window < 4; window += 1) {
         const windowPosition = position
           .clone()
@@ -666,7 +897,8 @@ export class GameScene {
         );
       }
     }
-    this.scene.add(buildings, roofs, chimneys, windows);
+    externalPipes.instanceMatrix.needsUpdate = true;
+    this.scene.add(buildings, roofs, chimneys, externalPipes, windows);
   }
 
   _addPipeCrossings() {
@@ -689,6 +921,24 @@ export class GameScene {
       }),
       count,
     );
+    const chords = this._createInstances(
+      new THREE.BoxGeometry(19, 0.14, 0.16),
+      new THREE.MeshStandardMaterial({
+        color: 0x718084,
+        roughness: 0.36,
+        metalness: 0.86,
+      }),
+      count * 2,
+    );
+    const diagonals = this._createInstances(
+      new THREE.BoxGeometry(3.35, 0.12, 0.14),
+      new THREE.MeshStandardMaterial({
+        color: 0x647174,
+        roughness: 0.4,
+        metalness: 0.82,
+      }),
+      count * 12,
+    );
     const pipes = this._createInstances(
       new THREE.CylinderGeometry(0.22, 0.22, 19, 10),
       new THREE.MeshStandardMaterial({
@@ -696,7 +946,7 @@ export class GameScene {
         roughness: 0.3,
         metalness: 0.86,
       }),
-      count,
+      count * 3,
     );
 
     for (let index = 0; index < count; index += 1) {
@@ -719,41 +969,112 @@ export class GameScene {
         new THREE.Vector3(frame.position.x, 6.8, frame.position.z),
         frame.yaw,
       );
-      this.dummy.position.set(frame.position.x, 7.35, frame.position.z);
-      this.dummy.rotation.set(0, frame.yaw, Math.PI / 2);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      pipes.setMatrixAt(index, this.dummy.matrix);
+      for (let chord = 0; chord < 2; chord += 1) {
+        this._placeInstance(
+          chords,
+          index * 2 + chord,
+          new THREE.Vector3(
+            frame.position.x,
+            chord === 0 ? 5.95 : 8.05,
+            frame.position.z,
+          ),
+          frame.yaw,
+        );
+      }
+      for (let segment = 0; segment < 6; segment += 1) {
+        for (let brace = 0; brace < 2; brace += 1) {
+          const item = index * 12 + segment * 2 + brace;
+          const lateral = -7.5 + segment * 3 + 1.5;
+          const slope = brace === 0 ? 0.61 : -0.61;
+          const position = frame.position
+            .clone()
+            .addScaledVector(frame.right, lateral);
+          this._placeInstance(
+            diagonals,
+            item,
+            new THREE.Vector3(
+              position.x,
+              6.95 + ((segment + brace) % 2) * 0.12,
+              position.z,
+            ),
+            frame.yaw,
+            [1, 1, 1],
+            slope,
+          );
+        }
+      }
+      for (let pipe = 0; pipe < 3; pipe += 1) {
+        this.dummy.position.set(
+          frame.position.x,
+          7.28 + pipe * 0.38,
+          frame.position.z,
+        );
+        this.dummy.rotation.set(0, frame.yaw, Math.PI / 2);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        pipes.setMatrixAt(index * 3 + pipe, this.dummy.matrix);
+      }
     }
     pipes.instanceMatrix.needsUpdate = true;
-    this.scene.add(legs, crossbeams, pipes);
+    chords.instanceMatrix.needsUpdate = true;
+    diagonals.instanceMatrix.needsUpdate = true;
+    this.scene.add(legs, crossbeams, chords, diagonals, pipes);
   }
 
   _addRockyHills() {
-    const count = Math.ceil(this.trackLength / 7.5);
+    const terrainSide = -1;
+    const rockCount = Math.ceil(this.trackLength / 10);
+    const rockGeometry = new THREE.IcosahedronGeometry(1, 2);
+    const rockPositions = rockGeometry.attributes.position;
+    for (let vertex = 0; vertex < rockPositions.count; vertex += 1) {
+      const point = new THREE.Vector3().fromBufferAttribute(rockPositions, vertex);
+      point.normalize();
+      const displacement =
+        0.88 +
+        fractalNoise(
+          point.x * 2.8 + point.z * 0.9,
+          point.y * 2.8 - point.z * 1.4,
+          71,
+          3,
+        ) *
+          0.27;
+      point.multiplyScalar(displacement);
+      rockPositions.setXYZ(vertex, point.x, point.y, point.z);
+    }
+    rockGeometry.computeVertexNormals();
+
     const rocks = this._createInstances(
-      new THREE.DodecahedronGeometry(1, 0),
+      rockGeometry,
       new THREE.MeshStandardMaterial({
-        color: 0x30383a,
-        roughness: 0.99,
+        color: 0xffffff,
+        map: this.rockMaps.map,
+        roughnessMap: this.rockMaps.roughnessMap,
+        normalMap: this.rockMaps.normalMap,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        roughness: 0.92,
         metalness: 0.02,
       }),
-      count * 2,
+      rockCount,
     );
-    for (let index = 0; index < count * 2; index += 1) {
-      const distance = (index / (count * 2)) * this.trackLength;
+    for (let index = 0; index < rockCount; index += 1) {
+      const distance = (index / rockCount) * this.trackLength;
       const frame = this.getTrackFrame(distance);
-      const lateral = 11 + (index % 4) * 3.8;
+      const lateral = 40 + (index % 5) * 4.1;
       const position = frame.position
         .clone()
-        .addScaledVector(frame.right, lateral);
-      const scale = 2.4 + (index % 5) * 0.9;
+        .addScaledVector(frame.right, terrainSide * lateral);
+      const scale = 1.1 + (index % 4) * 0.58;
+      position.y = scale * 0.34;
       this._placeInstance(
         rocks,
         index,
-        new THREE.Vector3(position.x, scale * 0.45 - 0.2, position.z),
-        frame.yaw + (index % 3) * 0.4,
-        [scale * 1.2, scale, scale * 1.5],
+        position,
+        frame.yaw + (index % 7) * 0.31,
+        [
+          scale * (1.1 + (index % 3) * 0.12),
+          scale * (0.72 + (index % 2) * 0.18),
+          scale * (1.2 + (index % 4) * 0.08),
+        ],
       );
     }
     this.scene.add(rocks);
@@ -775,33 +1096,36 @@ export class GameScene {
         color: 0x3b3937,
         roughness: 1,
       }),
-      count * 3,
+      count * 5,
     );
     for (let index = 0; index < count; index += 1) {
       const frame = this.getTrackFrame(index * (this.trackLength / count));
+      const lateral = 40 + (index % 3) * 1.8;
       const position = frame.position
         .clone()
-        .addScaledVector(frame.right, 13 + (index % 3) * 1.8);
+        .addScaledVector(frame.right, -lateral);
+      const baseHeight = 0;
+      position.y = baseHeight;
       this._placeInstance(
         trunks,
         index,
-        new THREE.Vector3(position.x, 2.3, position.z),
+        new THREE.Vector3(position.x, baseHeight + 2.3, position.z),
         frame.yaw,
       );
-      for (let branch = 0; branch < 3; branch += 1) {
+      for (let branch = 0; branch < 5; branch += 1) {
         const branchPosition = position
           .clone()
-          .addScaledVector(frame.tangent, (branch - 1) * 0.4);
-        branchPosition.y = 3.1 + branch * 0.55;
+          .addScaledVector(frame.tangent, ((branch % 3) - 1) * 0.42);
+        branchPosition.y = baseHeight + 2.8 + branch * 0.34;
         this.dummy.position.copy(branchPosition);
         this.dummy.rotation.set(
           0,
-          frame.yaw + branch * 1.9,
-          branch % 2 === 0 ? -0.8 : 0.8,
+          frame.yaw + branch * 1.27,
+          branch % 2 === 0 ? -0.92 : 0.92,
         );
-        this.dummy.scale.set(1, 1 - branch * 0.08, 1);
+        this.dummy.scale.set(1, 1 - branch * 0.07, 1);
         this.dummy.updateMatrix();
-        branches.setMatrixAt(index * 3 + branch, this.dummy.matrix);
+        branches.setMatrixAt(index * 5 + branch, this.dummy.matrix);
       }
     }
     branches.instanceMatrix.needsUpdate = true;
@@ -897,15 +1221,54 @@ export class GameScene {
     spotlight.target.position.copy(targetPosition);
     this.scene.add(spotlight, spotlight.target);
 
-    const beam = new THREE.Mesh(
-      new THREE.ConeGeometry(2.2, 18, 12, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0xd8d7c8,
+    if (!this.searchlightBeamGeometry) {
+      this.searchlightBeamGeometry = new THREE.ConeGeometry(2.2, 18, 24, 1, true);
+      this.searchlightBeamMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(0xd8d7c8) },
+          uOpacity: { value: 0.9 },
+        },
+        vertexShader: `
+          varying vec3 vNormalView;
+          varying vec3 vViewDirection;
+          varying float vHeight;
+          void main() {
+            vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+            vNormalView = normalize(normalMatrix * normal);
+            vViewDirection = normalize(-viewPosition.xyz);
+            vHeight = position.y / 18.0 + 0.5;
+            gl_Position = projectionMatrix * viewPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying vec3 vNormalView;
+          varying vec3 vViewDirection;
+          varying float vHeight;
+          void main() {
+            float axialFade = smoothstep(0.0, 0.14, vHeight)
+              * (1.0 - smoothstep(0.76, 1.0, vHeight));
+            float fresnel = pow(
+              1.0 - abs(dot(normalize(vNormalView), normalize(vViewDirection))),
+              2.0
+            );
+            float alpha = axialFade * (0.012 + fresnel * 0.075) * uOpacity;
+            gl_FragColor = vec4(uColor, alpha);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `,
         transparent: true,
-        opacity: 0.045,
         depthWrite: false,
         side: THREE.DoubleSide,
-      }),
+        blending: THREE.AdditiveBlending,
+      });
+    }
+
+    const beam = new THREE.Mesh(
+      this.searchlightBeamGeometry,
+      this.searchlightBeamMaterial,
     );
     const direction = targetPosition.clone().sub(lightPosition).normalize();
     beam.position.copy(lightPosition).add(targetPosition).multiplyScalar(0.5);
