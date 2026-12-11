@@ -25,6 +25,10 @@ export class Game {
     this.hasAccelerated = false;
     this.cameraMode = 'chase';
     this.chaseCameraDistance = 5.8;
+    this.isDrifting = false;
+    this.driftIntensity = 0;
+    this.launchVibrationPhase = 0;
+    this.launchVibrationIntensity = 0;
     this.audioContext = null;
     this.audioEnabled = false;
     this.lastAudioGear = null;
@@ -45,8 +49,10 @@ export class Game {
 
   addCar() {
     const car = new THREE.Group();
+    this.carVisual = new THREE.Group();
     const placeholder = this.createPlaceholderCar();
-    car.add(placeholder);
+    this.carVisual.add(placeholder);
+    car.add(this.carVisual);
     car.position.set(
       this.physics.chassisBody.position.x,
       this.physics.chassisBody.position.y - VEHICLE_BODY_OFFSET,
@@ -54,7 +60,7 @@ export class Game {
     );
     car.quaternion.copy(this.physics.chassisBody.quaternion);
     this.scene.add(car);
-    this.addVehicleLights(car);
+    this.addVehicleLights(this.carVisual);
 
     const loader = new GLTFLoader();
     const modelUrl = new URL('../assets/glb/cyberpunk_car.glb', import.meta.url);
@@ -91,8 +97,8 @@ export class Game {
             : [part.material];
           materials.filter(Boolean).forEach((material) => material.dispose());
         });
-        car.remove(placeholder);
-        car.add(model);
+        this.carVisual.remove(placeholder);
+        this.carVisual.add(model);
       },
       undefined,
       (error) => {
@@ -594,12 +600,15 @@ export class Game {
 
     this.speed = vehicleState.speed;
     this.steering = vehicleState.steering;
+    this.isDrifting = vehicleState.isDrifting;
+    this.driftIntensity = vehicleState.driftIntensity;
     this.car.position.set(
       vehicleState.position.x,
       vehicleState.position.y - VEHICLE_BODY_OFFSET,
       vehicleState.position.z,
     );
     this.car.quaternion.copy(vehicleState.quaternion);
+    this.updateLaunchVibration(delta, accelerating);
     this.car.updateMatrixWorld(true);
 
     this.distance += Math.max(0, this.speed * delta);
@@ -609,6 +618,33 @@ export class Game {
     this.updateCamera(delta);
     this.updateHud();
     this.view.render();
+  }
+
+  updateLaunchVibration(delta, accelerating) {
+    const speedRatio = THREE.MathUtils.clamp(Math.abs(this.speed) / 5, 0, 1);
+    const idleVibration = Math.abs(this.speed) < 0.15 ? 0.14 : 0;
+    const targetIntensity = Math.max(
+      idleVibration,
+      accelerating ? 1 - speedRatio : 0,
+    );
+    const response = targetIntensity > this.launchVibrationIntensity ? 8 : 5;
+    this.launchVibrationIntensity +=
+      (targetIntensity - this.launchVibrationIntensity) *
+      (1 - Math.exp(-response * delta));
+    this.launchVibrationPhase += delta * (accelerating ? 22 : 14);
+
+    const amplitude =
+      this.launchVibrationIntensity * (accelerating ? 0.008 : 0.002);
+    this.carVisual.position.set(
+      0,
+      Math.sin(this.launchVibrationPhase) * amplitude,
+      0,
+    );
+    this.carVisual.rotation.set(
+      Math.sin(this.launchVibrationPhase * 1.17) * amplitude * 0.18,
+      0,
+      Math.sin(this.launchVibrationPhase * 0.83) * amplitude * 0.25,
+    );
   }
 
   updateRain(delta) {
