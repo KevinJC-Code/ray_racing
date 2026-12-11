@@ -1,0 +1,233 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap');
+
+:root {
+  font-family: 'DM Mono', monospace;
+  color: #e4e9e9;
+  background: #080d13;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+button { font: inherit; }
+
+#game {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  min-height: 540px;
+  overflow: hidden;
+  background: #080d13;
+}
+
+#game canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.vignette {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(5, 9, 13, .72), transparent 22%, transparent 62%, rgba(5, 9, 13, .86)),
+    radial-gradient(ellipse at center, transparent 30%, rgba(3, 6, 9, .42) 100%);
+}
+
+.topbar, .race-info, .track-map, .bottom-hud, .location-label {
+  position: absolute;
+  z-index: 2;
+}
+
+.topbar {
+  top: 0;
+  left: 0;
+  width: 100%;
+  min-height: 94px;
+  padding: 22px 4.3%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(194, 215, 220, .12);
+}
+
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark {
+  width: 37px;
+  height: 37px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #84c4c5;
+  color: #a7e7e2;
+  font: 700 24px 'Barlow Condensed', sans-serif;
+  transform: skew(-8deg);
+}
+
+.eyebrow {
+  margin: 0;
+  color: #879398;
+  font-size: 9px;
+  letter-spacing: .19em;
+}
+
+h1 {
+  margin: 3px 0 0;
+  font: 600 18px 'Barlow Condensed', sans-serif;
+  letter-spacing: .17em;
+}
+
+h1 span { color: #8bcac5; }
+.weather { color: #c3cccd; font-size: 10px; letter-spacing: .12em; }
+.weather-dot, .location-label span, .audio-indicator {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #8bcac5;
+  box-shadow: 0 0 10px #69c5c6;
+}
+.weather-divider { margin: 0 10px; color: #657276; }
+
+.icon-button, .sound-button {
+  border: 1px solid rgba(195, 216, 218, .24);
+  background: rgba(7, 13, 17, .36);
+  color: #d7e0e0;
+  cursor: pointer;
+  font-size: 9px;
+  letter-spacing: .13em;
+}
+.icon-button { padding: 10px 12px; }
+.icon-button span { margin-left: 9px; color: #9bd6d1; }
+.icon-button:hover, .sound-button:hover { border-color: #9bd6d1; }
+
+.race-info {
+  top: 130px;
+  left: 4.3%;
+  display: flex;
+  gap: 34px;
+}
+.info-card { min-width: 92px; }
+.card-value {
+  margin-top: 5px;
+  font: 500 26px 'Barlow Condensed', sans-serif;
+  letter-spacing: .08em;
+}
+.card-value span { color: #899498; font-size: 15px; }
+.progress-track { height: 2px; margin-top: 8px; background: rgba(220, 230, 230, .17); }
+.progress-track span { display: block; width: 36%; height: 100%; background: #92d0ca; }
+.demo-tag { margin-left: 5px; color: #6ea09e; font-size: 8px; letter-spacing: .1em; }
+.muted { margin: 5px 0 0; color: #6f7a7e; font-size: 8px; }
+
+.track-map {
+  top: 130px;
+  right: 4.3%;
+  width: 190px;
+  padding: 13px 15px 11px;
+  border: 1px solid rgba(195, 216, 218, .17);
+  background: rgba(8, 14, 18, .46);
+  backdrop-filter: blur(7px);
+}
+.panel-heading { display: flex; justify-content: space-between; align-items: center; }
+.map-status { color: #88c7bb; font-size: 8px; letter-spacing: .1em; }
+.track-map svg { width: 100%; height: 92px; margin-top: 4px; overflow: visible; }
+.map-track-shadow, .map-track {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-track-shadow { stroke: rgba(108, 169, 167, .2); stroke-width: 9; }
+.map-track { stroke: #91b9b4; stroke-width: 2; }
+.map-player { fill: #f0c484; stroke: #fff0cf; stroke-width: 2; }
+.map-legend { color: #9ca8a9; font-size: 8px; text-align: right; letter-spacing: .13em; }
+.legend-dot { display: inline-block; width: 5px; height: 5px; margin-right: 4px; border-radius: 50%; background: #f0c484; }
+
+.bottom-hud {
+  right: 4.3%;
+  bottom: 38px;
+  left: 4.3%;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: end;
+}
+.controls-hint { display: flex; flex-direction: column; gap: 8px; color: #aeb8b8; font-size: 9px; }
+kbd {
+  display: inline-grid;
+  width: 20px;
+  height: 19px;
+  margin-right: 2px;
+  place-items: center;
+  border: 1px solid rgba(193, 212, 214, .27);
+  background: rgba(7, 12, 16, .45);
+  color: #e0e7e7;
+  font: 9px 'DM Mono', monospace;
+}
+.control-copy { margin-left: 7px; color: #687478; font-size: 8px; letter-spacing: .1em; }
+
+.speedometer { width: 250px; justify-self: center; }
+.speed-top { display: flex; align-items: center; gap: 12px; }
+#gear {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid rgba(146, 208, 202, .65);
+  color: #a8ded6;
+  font: 500 14px 'Barlow Condensed', sans-serif;
+}
+.speed-label { color: #8c9899; font-size: 8px; letter-spacing: .15em; }
+.speed-label i { color: #dbe1df; font-style: normal; }
+.speed-value { display: flex; align-items: baseline; gap: 8px; margin-top: 1px; }
+.speed-value > span { font: 500 66px/.9 'Barlow Condensed', sans-serif; letter-spacing: .04em; }
+.speed-value small { color: #a3adad; font-size: 9px; letter-spacing: .13em; }
+.speed-meter { width: 100%; height: 2px; margin-top: 8px; background: rgba(220, 230, 230, .2); }
+.speed-meter span { display: block; width: 0; height: 100%; background: #92d0ca; transition: width .15s linear; }
+
+.audio-control { display: flex; align-items: center; justify-self: end; gap: 8px; }
+.audio-indicator { width: 5px; height: 5px; margin: 0; background: #5b686b; box-shadow: none; }
+.audio-control small { display: block; margin-top: 5px; color: #697579; font-size: 8px; }
+.sound-button { margin-left: 9px; padding: 9px 10px; font-size: 8px; }
+.location-label {
+  bottom: 18px;
+  left: 50%;
+  color: #6f7a7c;
+  font-size: 8px;
+  letter-spacing: .14em;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.location-label span { width: 4px; height: 4px; margin-right: 6px; }
+
+@media (max-width: 700px) {
+  #game { min-height: 500px; }
+  .topbar { min-height: 76px; padding: 15px 18px; }
+  .brand-mark { width: 31px; height: 31px; }
+  .weather { display: none; }
+  .race-info { top: 99px; left: 18px; gap: 20px; }
+  .track-map { top: 98px; right: 18px; width: 148px; padding: 10px; }
+  .track-map svg { height: 72px; }
+  .bottom-hud { right: 18px; bottom: 36px; left: 18px; grid-template-columns: 1fr 1fr; }
+  .controls-hint { display: none; }
+  .speedometer { width: 190px; justify-self: start; }
+  .speed-value > span { font-size: 56px; }
+  .audio-control { align-self: end; }
+  .audio-control .eyebrow { font-size: 7px; }
+  .sound-button { margin-left: 2px; padding: 8px 7px; }
+  .location-label { bottom: 14px; font-size: 7px; }
+}
+
+@media (max-width: 380px) {
+  .track-map { width: 128px; }
+  .position-card { display: none; }
+  .audio-control small { display: none; }
+}
