@@ -1,70 +1,100 @@
-# Corrida 3D
+# Corrida 3D — Circuito Industrial
 
-## Objetivo do projeto
+Protótipo de corridas 3D para navegador, desenvolvido em JavaScript com módulos ES, Three.js e Cannon-es. O jogo combina uma pista fechada com asfalto molhado, cenário industrial, chuva, nevoeiro e condução arcade.
 
-Este projeto é um protótipo de corrida 3D executado no navegador, num circuito industrial fechado com asfalto molhado, nevoeiro, chuva e uma câmara de perseguição.
+A direção visual procura uma atmosfera industrial, fria e cinematográfica. A referência a *INSIDE* é apenas estética: o jogo mantém cenário, modelo e identidade próprios.
 
-O jogador pode acelerar, travar, fazer marcha-atrás e virar. O jogo também apresenta um HUD com velocidade, mudança, volta, posição e um mapa ilustrativo da pista.
+## Funcionalidades
 
-## Direção visual e ideia do jogo
+### Pista e ambiente
 
-A visão é combinar a corrida de carros com uma atmosfera sombria e cinematográfica inspirada em *INSIDE*: cenários industriais e isolados, paleta de cores fria, neblina, chuva, luzes pontuais e sensação de mistério. A imagem partilhada como referência mostra uma estrada molhada à noite, cercada por estruturas industriais, com a corrida apresentada através de um HUD discreto.
+- Circuito fechado construído por uma spline `THREE.CatmullRomCurve3`, partilhada pela geometria da estrada, barreiras, navegação e minimapa.
+- Asfalto escuro com mapas procedurais de cor, rugosidade e normais, material físico, reflexos de ambiente e poças refletoras.
+- Linhas contínuas nas bermas e marcações tracejadas no centro da pista.
+- Guardrails metálicos segmentados no lado esquerdo; os segmentos visuais têm barreiras estáticas correspondentes na simulação física. A encosta rochosa do lado direito fica afastada da faixa de rodagem.
+- Cenário com vedações, postes e cabos elétricos, iluminação em arco, fábricas, chaminés, estruturas elevadas de tubagens, rochas, árvores secas e torres de vigia com holofotes.
+- Nevoeiro exponencial azul-acinzentado, chuva e spray de água atrás do carro.
+- `THREE.InstancedMesh` utilizado para repetir elementos do cenário com menor custo de desenho.
 
-A inspiração é visual e atmosférica; o projeto continua a ser um jogo de corrida, com identidade e conteúdo próprios.
+### Carro e condução
 
-## Tecnologias utilizadas
+- Carrega `src/assets/glb/cyberpunk_car.glb` com `GLTFLoader`; apresenta um modelo provisório enquanto o GLB carrega.
+- Corpo físico com suspensão e quatro rodas simuladas por `CANNON.RaycastVehicle`.
+- Tração traseira, velocidade máxima configurada em 38 m/s (cerca de 137 km/h) e marcha-atrás limitada a 8 m/s.
+- Passo físico fixo de 1/60 s, com até três subpassos por atualização do jogo.
+- Direção suavizada e com limite de taxa dependente da velocidade; travão-motor progressivo ao aliviar o acelerador.
+- Aderência traseira adaptável, recuperação lateral arcade e limite da velocidade de guinada para permitir derrapagens corrigíveis.
+- Estado da física inclui `isDrifting`, `driftIntensity` e `slipAngle`.
+- Vibração visual subtil no arranque aplicada ao grupo visual do carro, sem deslocar o corpo rígido da física.
 
-- **JavaScript (ES modules)** — lógica do jogo e interação.
-- **Three.js** — criação e renderização da cena 3D no navegador.
-- **Cannon-es** — suspensão, aderência, travagem e colisões com as barreiras em passos fixos.
-- **EffectComposer** — composição cinematográfica com bloom e saída de cor ACES.
-- **Vite** — servidor de desenvolvimento e processo de build.
-- **HTML e CSS** — ponto de entrada da aplicação e apresentação do HUD.
-- **Web Audio API** — sons sintetizados do motor, mudanças de marcha e travagem.
-- **GLB / glTF** — formato do modelo 3D do carro carregado pelo `GLTFLoader` do Three.js.
+### Câmara, controlos e interface
 
-## Estrutura atual de pastas
+| Tecla | Ação |
+| --- | --- |
+| `W` / `↑` | Acelerar |
+| `S` / `↓` | Travar; recuar quando o carro está quase parado |
+| `A` / `←` | Virar à esquerda |
+| `D` / `→` | Virar à direita |
+| `C` | Alternar entre câmara de perseguição e câmara elevada |
+| `B` | Alternar a vista frontal virada para trás e a câmara de perseguição |
+
+- Câmara acompanha o veículo com interpolação; na perseguição, afasta-se apenas ligeiramente com a velocidade.
+- HUD minimalista com velocidade em KM/H, mudança, volta, posição, distância e minimapa derivado do traçado da spline.
+- Instruções de teclado desaparecem quando o jogador começa a acelerar.
+- Botão discreto para ativar/desativar som sintetizado pela Web Audio API; inclui motor, mudanças de marcha, derrapagem e travagem.
+
+## Tecnologias
+
+- **Three.js** — cena, geometria, materiais, iluminação e renderização WebGL.
+- **Cannon-es** — suspensão, dinâmica do veículo e colisões.
+- **EffectComposer** — composição com `RenderPass`, bloom subtil e `OutputPass`.
+- **Vite** — servidor de desenvolvimento e build de produção.
+- **HTML/CSS** — estrutura da página e apresentação do HUD.
+- **Web Audio API** — síntese de áudio em tempo real.
+- **GLB/glTF** — modelo 3D do veículo.
+
+## Estrutura do projeto
 
 ```text
-rayracing/
-├── index.html                 # Documento HTML e ponto de entrada da aplicação
-├── package.json               # Dependências e comandos do projeto
-├── package-lock.json          # Versões resolvidas das dependências
-├── README.md                  # Esta documentação
-├── src/
-│   ├── main.js                # Inicialização da aplicação
-│   ├── style.css              # Estilos da página e do HUD
-│   ├── game/
-│   │   ├── Game.js            # Controlos, HUD, áudio e coordenação do jogo
-│   │   ├── Scene.js           # Spline fechada, estrada, barreiras e cenário industrial
-│   │   ├── Physics.js         # Veículo Cannon-es, suspensão e colisões
-│   │   └── EffectComposer.js  # Bloom subtil e configuração de saída ACES
-│   └── assets/
-│       └── glb/
-│           └── cyberpunk_car.glb  # Modelo 3D do carro
-├── dist/                      # Ficheiros gerados pelo build do Vite
-└── node_modules/              # Dependências instaladas
+ray_racing/
+├── index.html
+├── package.json
+├── README.md
+├── arquitectur.md
+└── src/
+    ├── main.js
+    ├── style.css
+    ├── game/
+    │   ├── Game.js
+    │   ├── Scene.js
+    │   ├── Physics.js
+    │   └── EffectComposer.js
+    └── assets/
+        └── glb/
+            └── cyberpunk_car.glb
 ```
 
-`dist/` e `node_modules/` são diretórios de saída/instalação, não o código-fonte principal do jogo.
-
-## Estado atual
-
-O jogo renderiza um circuito fechado com asfalto refletor, guardrails, blocos de betão, fábricas, pórticos, torres de vigia, chuva e spray de água. Os controlos são **W / ↑** para acelerar, **S / ↓** para travar ou recuar, **A / D** ou **← / →** para virar e **C** para alternar a câmara. O áudio pode ser ativado através do botão no HUD.
-
-O modelo 3D acompanha o corpo rígido e a suspensão Cannon-es em passos fixos. O minimapa e a distância são derivados da spline real da pista.
-
-Os indicadores de posição e o mapa são elementos visuais demonstrativos; ainda não existe uma competição completa com adversários nem um sistema de corrida com várias viaturas.
+Consulte [arquitectur.md](./arquitectur.md) para a descrição dos módulos e do fluxo de atualização.
 
 ## Executar localmente
+
+Requer uma versão de Node.js compatível com a versão instalada do Vite.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Para gerar a versão de produção:
+Gerar o build de produção:
 
 ```bash
 npm run build
 ```
+
+Os ficheiros gerados são colocados em `dist/`; `node_modules/` contém as dependências instaladas.
+
+## Limitações atuais
+
+- O HUD apresenta uma posição e veículos rivais ilustrativos; não existe ainda IA ou competição real entre vários carros.
+- As voltas e a distância são contadores de apresentação, não um sistema completo de checkpoints, validação de percurso ou classificação.
+- A pista e a cena são geradas proceduralmente a partir de parâmetros no código, não de um editor de circuitos.

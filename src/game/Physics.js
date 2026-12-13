@@ -6,8 +6,14 @@ const MAX_FORWARD_SPEED = 38;
 const MAX_REVERSE_SPEED = 8;
 const MAX_BRAKE_FORCE = 180;
 const BRAKE_SWITCH_SPEED = 0.25;
+const DRIFT_TRIGGER_MIN_SPEED = 8;
+const DRIFT_TRIGGER_STEERING = 0.15;
+const DRIFT_TRIGGER_DURATION = 0.35;
+const DRIFT_TRIGGER_YAW_IMPULSE = 0.2;
 const FRONT_FRICTION_SLIP = 2.95;
 const REAR_BASE_FRICTION_SLIP = 2.55;
+const MAX_STEERING_ANGLE = 0.34;
+const COUNTER_STEER_DRIFT_ANGLE = 0.12;
 export const VEHICLE_BODY_OFFSET = 0.72;
 const WHEEL_COUNT = 4;
 
@@ -60,7 +66,7 @@ export class VehiclePhysics {
       material: chassisMaterial,
       position: new CANNON.Vec3(start.x, VEHICLE_BODY_OFFSET, start.z),
       linearDamping: 0.025,
-      angularDamping: 0.55,
+      angularDamping: 0.85,
       allowSleep: false,
     });
     this.chassisBody.addShape(
@@ -82,6 +88,9 @@ export class VehiclePhysics {
     this.engineForce = 0;
     this.rearFrictionSlip = REAR_BASE_FRICTION_SLIP;
     this.accumulator = 0;
+    this.wasAccelerating = false;
+    this.driftTriggerTimer = 0;
+    this.driftTriggerDirection = 0;
     this._configureWheels();
     this.vehicle.addToWorld(this.world);
   }
@@ -160,25 +169,58 @@ export class VehiclePhysics {
   }
 
   _applyControls(delta, accelerating, braking, steering) {
+    this.driftTriggerTimer = Math.max(0, this.driftTriggerTimer - delta);
     const speed = this._getForwardSpeed();
     const speedRatio = clamp(Math.abs(speed) / MAX_FORWARD_SPEED, 0, 1);
     const steeringTarget = clamp(steering, -1, 1);
-    const steeringResponse = steeringTarget === 0 ? 5.5 : 7.5;
-    const smoothedSteering = damp(
-      this.steeringInput,
-      steeringTarget,
-      steeringResponse,
-      delta,
-    );
-    const maximumSteeringRate = 4.2 - speedRatio * 2.2;
-    this.steeringInput += clamp(
-      smoothedSteering - this.steeringInput,
-      -maximumSteeringRate * delta,
-      maximumSteeringRate * delta,
-    );
-    const steeringAngle = this.steeringInput * (0.46 - speedRatio * 0.2);
+    const slipAngle = this._getSlipAngle(speed);
+    const counterSteering =
+      Math.abs(speed) > 6 &&
+      ((Math.abs(slipAngle) > COUNTER_STEER_DRIFT_ANGLE &&
+        steeringTarget * slipAngle < 0) ||
+        (this.driftTriggerTimer > 0 &&
+          steeringTarget * this.driftTriggerDirection < 0));
+    const driftTriggered =
+      this.wasAccelerating &&
+      !accelerating &&
+      braking &&
+      speed > DRIFT_TRIGGER_MIN_SPEED &&
+      Math.abs(steeringTarget) > DRIFT_TRIGGER_STEERING &&
+      !counterSteering;
+    this.wasAccelerating = accelerating;
+    const driftInitiationActive =
+      !counterSteering && (driftTriggered || this.driftTriggerTimer > 0);
+    const reversingSteering =
+      steeringTarget !== 0 && steeringTarget * this.steeringInput < 0;
+
+    if (driftTriggered) {
+      this.driftTriggerTimer = DRIFT_TRIGGER_DURATION;
+      this.driftTriggerDirection = Math.sign(steeringTarget);
+      this.steeringInput = steeringTarget;
+      this.engineForce = 0;
+      this.chassisBody.angularVelocity.y -=
+        steeringTarget * DRIFT_TRIGGER_YAW_IMPULSE;
+    } else if (counterSteering || reversingSteering) {
+      this.steeringInput = steeringTarget;
+    } else {
+      const steeringResponse = steeringTarget === 0 ? 5.5 : 7.5;
+      const smoothedSteering = damp(
+        this.steeringInput,
+        steeringTarget,
+        steeringResponse,
+        delta,
+      );
+      const maximumSteeringRate = 4.2 - speedRatio * 2.2;
+      this.steeringInput += clamp(
+        smoothedSteering - this.steeringInput,
+        -maximumSteeringRate * delta,
+        maximumSteeringRate * delta,
+      );
+    }
+    const steeringAngle =
+      this.steeringInput * (MAX_STEERING_ANGLE - speedRatio * 0.14);
     const brakeForce =
-      braking && speed > BRAKE_SWITCH_SPEED
+      braking && speed > 0
         ? MAX_BRAKE_FORCE
         : !accelerating && !braking
           ? 55
@@ -187,7 +229,6 @@ export class VehiclePhysics {
       speed >= MAX_FORWARD_SPEED ? 180 : speed <= -MAX_REVERSE_SPEED ? 520 : 0;
     let engineForce = 0;
 
-    const slipAngle = this._getSlipAngle(speed);
     const corneringLoad = clamp(
       Math.abs(this.steeringInput) * speedRatio +
         (braking && Math.abs(this.steeringInput) > 0.2 ? 0.15 : 0),
@@ -195,12 +236,25 @@ export class VehiclePhysics {
       1,
     );
     const excessSlip = clamp((Math.abs(slipAngle) - 0.2) / 0.4, 0, 1);
+    const rearGripAdjustment = counterSteering
+      ? 0.45
+      : driftInitiationActive
+        ? -0.35
+        : 0;
     const targetRearGrip =
-      REAR_BASE_FRICTION_SLIP - corneringLoad * 0.9 + excessSlip * 0.8;
+      REAR_BASE_FRICTION_SLIP -
+      corneringLoad * 0.9 +
+      excessSlip * 0.8 +
+      rearGripAdjustment;
+    const rearGripResponse = counterSteering
+      ? 12
+      : driftInitiationActive
+        ? 9
+        : 5;
     this.rearFrictionSlip = damp(
       this.rearFrictionSlip,
       targetRearGrip,
-      5,
+      rearGripResponse,
       delta,
     );
 
@@ -211,7 +265,7 @@ export class VehiclePhysics {
           : speed < MAX_FORWARD_SPEED
             ? 12500 * (1 - speedRatio * 0.24)
             : 0;
-    } else if (braking && speed <= BRAKE_SWITCH_SPEED) {
+    } else if (braking && speed <= 0) {
       engineForce = speed > -MAX_REVERSE_SPEED ? -5300 : 0;
     } else if (!accelerating && !braking && speed > BRAKE_SWITCH_SPEED) {
       engineForce = -900 * speedRatio;
@@ -227,7 +281,7 @@ export class VehiclePhysics {
         index < 2 ? FRONT_FRICTION_SLIP : this.rearFrictionSlip;
       this.vehicle.setSteeringValue(index < 2 ? -steeringAngle : 0, index);
       this.vehicle.setBrake(
-        braking && speed > BRAKE_SWITCH_SPEED
+        braking && speed > 0
           ? MAX_BRAKE_FORCE
           : Math.max(brakeForce, speedLimiterBrake),
         index,
@@ -251,11 +305,18 @@ export class VehiclePhysics {
     const speed = this._getForwardSpeed();
     const slipAngle = this._getSlipAngle(speed);
     const speedBlend = clamp(Math.abs(speed) / 7, 0, 1);
-    const driftIntensity =
+    const physicalDriftIntensity =
       clamp((Math.abs(slipAngle) - 0.08) / 0.42, 0, 1) * speedBlend;
+    const triggeredDrift =
+      Math.abs(speed) > 6 && this.driftTriggerTimer > 0;
+    const triggerIntensity = triggeredDrift
+      ? 0.35 * (this.driftTriggerTimer / DRIFT_TRIGGER_DURATION)
+      : 0;
     return {
-      isDrifting: Math.abs(speed) > 6 && Math.abs(slipAngle) > 0.14,
-      driftIntensity,
+      isDrifting:
+        (Math.abs(speed) > 6 && Math.abs(slipAngle) > 0.14) ||
+        triggeredDrift,
+      driftIntensity: Math.max(physicalDriftIntensity, triggerIntensity),
       slipAngle,
     };
   }
@@ -267,7 +328,7 @@ export class VehiclePhysics {
       1,
     );
     const maximumYawRate =
-      0.65 + speedRatio * 0.6 + Math.abs(this.steeringInput) * 0.25;
+      0.45 + speedRatio * 0.45 + Math.abs(this.steeringInput) * 0.18;
     this.chassisBody.angularVelocity.y = clamp(
       this.chassisBody.angularVelocity.y,
       -maximumYawRate,
@@ -286,12 +347,38 @@ export class VehiclePhysics {
     const excessSlip = clamp((Math.abs(slipAngle) - 0.18) / 0.42, 0, 1);
     const steeringIntoCorner = Math.abs(this.steeringInput) > 0.15;
     const holdingDrift = accelerating && !braking && steeringIntoCorner;
-    const baseRecovery = holdingDrift ? 0.15 : braking ? 0.3 : 0.55;
+    const counterSteering =
+      Math.abs(this._getForwardSpeed()) > 6 &&
+      ((Math.abs(slipAngle) > COUNTER_STEER_DRIFT_ANGLE &&
+        this.steeringInput * slipAngle < 0) ||
+        (this.driftTriggerTimer > 0 &&
+          this.steeringInput * this.driftTriggerDirection < 0));
+    const baseRecovery = counterSteering
+      ? 0.9
+      : holdingDrift
+        ? 0.15
+        : braking
+          ? 0.3
+          : 0.55;
     const recoveryRate =
-      baseRecovery + excessSlip * (holdingDrift ? 0.45 : 0.9);
+      baseRecovery +
+      excessSlip * (counterSteering ? 1.1 : holdingDrift ? 0.45 : 0.9);
     const correction = 1 - Math.exp(-recoveryRate * FIXED_TIME_STEP);
     body.velocity.x -= right.x * lateralSpeed * correction;
     body.velocity.z -= right.z * lateralSpeed * correction;
+
+    if (counterSteering) {
+      const speedRatio = clamp(
+        Math.abs(this._getForwardSpeed()) / MAX_FORWARD_SPEED,
+        0,
+        1,
+      );
+      const yawRecovery = (3 + speedRatio * 2) * FIXED_TIME_STEP;
+      const yawCorrection =
+        Math.sign(body.angularVelocity.y) *
+        Math.min(Math.abs(body.angularVelocity.y), yawRecovery);
+      body.angularVelocity.y -= yawCorrection;
+    }
   }
 
   _getForwardSpeed() {
